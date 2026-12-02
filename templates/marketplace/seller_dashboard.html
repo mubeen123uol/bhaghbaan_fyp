@@ -30,6 +30,19 @@
         </div>
     </div>
 
+    {% if profile.verification_status != 'VERIFIED' %}
+        <div class="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+            <i class="fa-solid fa-clock text-amber-600 text-base"></i>
+            <span>
+                {% if current_language == 'en' %}
+                    Your nursery seller account is currently <strong>{{ profile.get_verification_status_display }}</strong>. You will be able to publish live products once an Administrator verifies your account.
+                {% else %}
+                    آپ کا نرسری سیلر اکاؤنٹ فی الحال <strong>{{ profile.get_verification_status_display }}</strong> ہے۔ ایڈمن کی تصدیق کے بعد آپ مارکیٹ میں پروڈکٹس شامل کر سکیں گے۔
+                {% endif %}
+            </span>
+        </div>
+    {% endif %}
+
     <!-- 2 Column Layout: Product Listings & Incoming Orders -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
@@ -120,12 +133,12 @@
                             {% for c_key, c_label in categories %}
                                 <option value="{{ c_key }}">
                                     {% if current_language == 'en' %}
-                                        {% if c_key == 'PLANT' %}Live Plants
-                                        {% elif c_key == 'SEED' %}Seeds
+                                        {% if c_key == 'PLANTS' or c_key == 'PLANT' %}Live Plants
+                                        {% elif c_key == 'SEEDS' or c_key == 'SEED' %}Seeds
                                         {% elif c_key == 'FERTILIZER' %}Fertilizers
                                         {% elif c_key == 'PESTICIDE' %}Neem & Pesticides
-                                        {% elif c_key == 'POT' %}Pots & Planters
-                                        {% elif c_key == 'TOOL' %}Tools
+                                        {% elif c_key == 'POTS' or c_key == 'POT' %}Pots & Planters
+                                        {% elif c_key == 'TOOL' or c_key == 'TOOLS' %}Tools
                                         {% else %}{{ c_label }}{% endif %}
                                     {% else %}
                                         {{ c_label }}

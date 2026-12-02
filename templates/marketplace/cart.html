@@ -27,9 +27,13 @@
                 {% for item in cart_items %}
                     <div class="flex items-center justify-between p-4 rounded-2xl border border-gray-100">
                         <div class="flex items-center space-x-3 {% if is_rtl %}space-x-reverse{% endif %}">
-                            <div class="w-14 h-14 rounded-xl bg-emerald-50 flex items-center justify-center text-2xl flex-shrink-0">
-                                📦
-                            </div>
+                            {% if item.product.main_image %}
+                                <img src="{{ item.product.main_image.url }}" alt="{{ item.product.title_en }}" class="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-gray-200">
+                            {% else %}
+                                <div class="w-14 h-14 rounded-xl bg-emerald-50 flex items-center justify-center text-2xl flex-shrink-0">
+                                    📦
+                                </div>
+                            {% endif %}
                             <div>
                                 <h3 class="text-sm font-bold text-gray-900">
                                     {% if current_language == 'en' %}{{ item.product.title_en }}{% else %}{{ item.product.title_ur }}{% endif %}

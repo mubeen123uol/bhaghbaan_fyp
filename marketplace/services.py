@@ -106,6 +106,14 @@ class MarketplaceService:
         Tracks order lifecycle:
         PLACED -> CONFIRMED -> SHIPPED -> DELIVERED (or CANCELLED)
         """
+        is_seller_on_order = (
+            hasattr(actor_user, 'seller_profile')
+            and order.items.filter(seller=actor_user.seller_profile).exists()
+        )
+        is_buyer_cancelling = (order.buyer == actor_user and new_status == 'CANCELLED')
+        if not is_seller_on_order and not is_buyer_cancelling and not getattr(actor_user, 'is_superuser', False):
+            raise ValidationError("You do not have permission to update this order's status.")
+
         valid_transitions = {
             'PLACED': ['CONFIRMED', 'CANCELLED'],
             'CONFIRMED': ['SHIPPED', 'CANCELLED'],

@@ -29,11 +29,20 @@ def product_detail(request, pk):
 
 def add_to_cart(request, pk):
     product = get_object_or_404(Product, pk=pk, status='APPROVED')
-    qty = int(request.POST.get('quantity', 1))
+    try:
+        qty = int(request.POST.get('quantity', 1))
+    except (TypeError, ValueError):
+        qty = 1
+    qty = max(1, qty)
+    if product.stock_quantity > 0:
+        qty = min(qty, product.stock_quantity)
 
     cart = request.session.get('cart', {})
     prod_id = str(product.id)
-    cart[prod_id] = cart.get(prod_id, 0) + qty
+    new_qty = cart.get(prod_id, 0) + qty
+    if product.stock_quantity > 0:
+        new_qty = min(new_qty, product.stock_quantity)
+    cart[prod_id] = new_qty
     request.session['cart'] = cart
     messages.success(request, f"{product.title} کارٹ میں شامل کر دیا گیا ہے۔")
     return redirect(request.META.get('HTTP_REFERER', 'cart'))
@@ -137,11 +146,15 @@ def seller_dashboard(request):
     received_orders = Order.objects.filter(items__seller=profile).distinct()
 
     if request.method == 'POST' and 'add_product' in request.POST:
+        if not profile.is_approved() and not request.user.is_superuser:
+            messages.error(request, "ایڈمن کی تصدیق مکمل ہونے تک آپ نئی پروڈکٹ شائع نہیں کر سکتے۔ (Seller verification pending)")
+            return redirect('seller-dashboard')
+
         title = request.POST.get('title')
         category = request.POST.get('category')
         desc = request.POST.get('description')
-        price = Decimal(request.POST.get('price', '0.00'))
-        stock = int(request.POST.get('stock_quantity', 1))
+        price = max(Decimal('1.00'), Decimal(request.POST.get('price', '1.00')))
+        stock = max(1, int(request.POST.get('stock_quantity', 1)))
         image = request.FILES.get('main_image')
 
         Product.objects.create(
@@ -152,7 +165,7 @@ def seller_dashboard(request):
             price=price,
             stock_quantity=stock,
             main_image=image,
-            status='APPROVED' # Instant approval for demo / verified sellers
+            status='APPROVED'
         )
         messages.success(request, "نیا پروڈکٹ کامیابی سے شامل ہو گیا ہے۔")
         return redirect('seller-dashboard')

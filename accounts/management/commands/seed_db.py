@@ -529,6 +529,9 @@ class Command(BaseCommand):
                 obj.save(update_fields=['image'])
             created_plants.append(obj)
             plant_lookup[obj.scientific_name] = obj
+            if "'" in obj.scientific_name:
+                base_sci = obj.scientific_name.split("'")[0].strip()
+                plant_lookup.setdefault(base_sci, obj)
             if obj.name_roman:
                 plant_lookup[obj.name_roman.lower()] = obj
 
@@ -729,7 +732,7 @@ class Command(BaseCommand):
                 disease_obj.save(update_fields=['sample_image'])
 
             # Link to specific plant species
-            susceptible_species = d[10] if len(d) > 10 else []
+            susceptible_species = d[12] if len(d) > 12 else (d[-1] if d and isinstance(d[-1], list) else [])
             for spec in susceptible_species:
                 if spec in plant_lookup:
                     disease_obj.plants.add(plant_lookup[spec])
@@ -1016,14 +1019,14 @@ class Command(BaseCommand):
         ]
 
         product_image_map = {
-            "خالص نامیاتی نیم آئل": "products/neem_oil_500ml.jpg",
-            "خالص پتوں و گوبر کی گلی سڑی کھاد": "products/aged_organic_compost_10kg.jpg",
-            "دیسی لال گلاب کا تیار پودا": "products/desi_red_rose_potted.jpg",
-            "کاغذی لیموں کا پیوندی پودا": "products/grafted_kaghzi_lemon_tree.jpg",
-            "موسمِ سرما کچن گارڈننگ بیج پیکٹ": "products/winter_kitchen_garden_seeds.jpg",
-            "14 انچ روایتی مٹی کے پکے گملے": "products/terracotta_clay_pots_14in.jpg",
-            "ہیوی ڈیوٹی بائی پاس پروننگ کٹر": "products/bypass_pruning_shears.jpg",
-            "این پی کے 20-20-20 متوازن کھاد": "products/npk_20_20_20_fertilizer.jpg",
+            "Pure Organic Neem Oil": "products/neem_oil_500ml_R8rFqns.jpg",
+            "Organic Aged Compost": "products/aged_organic_compost_10kg_RUSBgRN.jpg",
+            "Desi Red Rose in 12-inch Pot": "products/desi_red_rose_potted.jpg",
+            "Grafted Kaghzi Lemon Plant": "products/grafted_kaghzi_lemon_tree.jpg",
+            "Winter Kitchen Garden Seeds": "products/winter_kitchen_garden_seeds_JMKCAH8.jpg",
+            "14-inch Terracotta Clay Pots": "products/terracotta_clay_pots_14in_FKjASA6.jpg",
+            "Heavy Duty Garden Pruning Shears": "products/bypass_pruning_shears_ioMwiN1.jpg",
+            "Balanced NPK 20-20-20": "products/npk_20_20_20_fertilizer_MPstwO4.jpg",
             "ریڈومل گولڈ": "products/ridomil_gold_fungicide_250g.jpg",
             "نیٹیوو": "products/nativo_fungicide_100g.jpg",
             "مووینٹو": "products/movento_systemic_insecticide.jpg",

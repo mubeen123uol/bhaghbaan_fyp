@@ -188,3 +188,109 @@ class GeminiIntegrationTests(TestCase):
                 fallback_reply = AIDoctorService.ask_chatbot(self.user, session.id, 'Rose care tips')
 
         self.assertIn('Rose', fallback_reply)
+
+
+class AIDoctorWebViewsAndChatbotTests(TestCase):
+    def setUp(self):
+        from plants.models import Plant, Disease
+        self._media_tmp = tempfile.TemporaryDirectory()
+        self._media_override = override_settings(MEDIA_ROOT=self._media_tmp.name)
+        self._media_override.enable()
+        self.user = User.objects.create_user(username='ai_web_user', password='password123', city='Lahore')
+        self.other_user = User.objects.create_user(username='ai_other_user', password='password123', city='Karachi')
+        self.plant = Plant.objects.create(
+            name_en='Rose', name_ur='گلاب', scientific_name='Rosa test',
+            description_en='d', description_ur='d'
+        )
+        self.disease = Disease.objects.create(
+            name_en='Whitefly', name_ur='سفید مکھی', scientific_name='Bemisia test',
+            symptoms_en='s', symptoms_ur='s'
+        )
+        self.disease.plants.add(self.plant)
+
+    def tearDown(self):
+        self._media_override.disable()
+        self._media_tmp.cleanup()
+
+    def test_diagnose_web_flow_cache_oversize_and_history_isolation(self):
+        from django.urls import reverse
+        from .models import Diagnosis
+
+        self.client.login(username='ai_web_user', password='password123')
+        resp_get = self.client.get(reverse('diagnose'))
+        self.assertEqual(resp_get.status_code, 200)
+
+        # Missing image redirects back cleanly
+        resp_no_img = self.client.post(reverse('diagnose'), {})
+        self.assertRedirects(resp_no_img, reverse('diagnose'))
+
+        # Valid image with offline knowledge base fallback (empty API key)
+        img1 = SimpleUploadedFile('leaf1.jpg', b'\xff\xd8\xff\xe0leaf-content-123', content_type='image/jpeg')
+        with patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
+            with override_settings(GEMINI_API_KEY=''):
+                resp_post = self.client.post(reverse('diagnose'), {'image': img1, 'language': 'ur'})
+        self.assertEqual(resp_post.status_code, 302)
+        diag = Diagnosis.objects.latest('id')
+        self.assertRedirects(resp_post, reverse('diagnosis-result', args=[diag.id]))
+        self.assertEqual(diag.provider_used, 'OFFLINE_KNOWLEDGE_BASE')
+
+        # Identical image hits 24-hr image_hash cache
+        img_dup = SimpleUploadedFile('leaf1_copy.jpg', b'\xff\xd8\xff\xe0leaf-content-123', content_type='image/jpeg')
+        with patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
+            with override_settings(GEMINI_API_KEY=''):
+                resp_dup = self.client.post(reverse('diagnose'), {'image': img_dup, 'language': 'en'})
+        self.assertRedirects(resp_dup, reverse('diagnosis-result', args=[diag.id]))
+
+        # Diagnosis history isolates user
+        resp_hist = self.client.get(reverse('diagnosis-history'))
+        self.assertContains(resp_hist, diag.detected_disease)
+        self.client.logout()
+        self.client.login(username='ai_other_user', password='password123')
+        resp_other_hist = self.client.get(reverse('diagnosis-history'))
+        self.assertNotContains(resp_other_hist, diag.detected_disease)
+
+    def test_chatbot_multilingual_rules_domain_guard_ajax_and_clear(self):
+        from django.urls import reverse
+
+        self.client.login(username='ai_web_user', password='password123')
+        with patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
+            with override_settings(GEMINI_API_KEY=''):
+                # English AJAX
+                r_en = self.client.post(reverse('chatbot'), {
+                    'message': 'How to prepare neem oil spray?',
+                    'language': 'en',
+                    'ajax': '1',
+                }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(r_en.status_code, 200)
+                self.assertIn('neem oil', r_en.json()['reply'].lower())
+
+                # Urdu script auto-detect
+                r_ur = self.client.post(reverse('chatbot'), {
+                    'message': 'گلاب کی دیکھ بھال کیسے کریں؟',
+                    'ajax': '1',
+                }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(r_ur.status_code, 200)
+                self.assertIn('گلاب', r_ur.json()['reply'])
+
+                # Roman Urdu auto-detect
+                r_ro = self.client.post(reverse('chatbot'), {
+                    'message': 'gamla mein khad kaise lagaye?',
+                    'ajax': '1',
+                }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(r_ro.status_code, 200)
+                self.assertTrue(len(r_ro.json()['reply']) > 20)
+
+                # Non-gardening rejection
+                r_off = self.client.post(reverse('chatbot'), {
+                    'message': 'Write python javascript code for me',
+                    'language': 'en',
+                    'ajax': '1',
+                }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(r_off.status_code, 200)
+                self.assertIn('gardening', r_off.json()['reply'].lower())
+
+        # Clear history
+        r_clr = self.client.get(reverse('chatbot-clear'))
+        self.assertRedirects(r_clr, reverse('chatbot'))
+        session = ChatSession.objects.get(user=self.user)
+        self.assertEqual(session.messages.count(), 0)

@@ -51,12 +51,12 @@
             {% for cat_key, cat_label in categories %}
                 <a href="{% url 'marketplace-products' %}?category={{ cat_key }}{% if query %}&q={{ query }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold border transition {% if selected_category == cat_key %}bg-brand-primary text-white border-brand-primary{% else %}bg-white text-gray-700 border-gray-200 hover:bg-gray-100{% endif %}">
                     {% if current_language == 'en' %}
-                        {% if cat_key == 'PLANT' %}Live Plants
-                        {% elif cat_key == 'SEED' %}Seeds
+                        {% if cat_key == 'PLANTS' or cat_key == 'PLANT' %}Live Plants
+                        {% elif cat_key == 'SEEDS' or cat_key == 'SEED' %}Seeds
                         {% elif cat_key == 'FERTILIZER' %}Fertilizers
                         {% elif cat_key == 'PESTICIDE' %}Neem & Pesticides
-                        {% elif cat_key == 'POT' %}Pots & Planters
-                        {% elif cat_key == 'TOOL' %}Tools
+                        {% elif cat_key == 'POTS' or cat_key == 'POT' %}Pots & Planters
+                        {% elif cat_key == 'TOOL' or cat_key == 'TOOLS' %}Tools
                         {% else %}{{ cat_label }}{% endif %}
                     {% else %}
                         {{ cat_label }}

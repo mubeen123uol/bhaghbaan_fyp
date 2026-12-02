@@ -64,6 +64,7 @@ urlpatterns = [
     path('services/gardens/', serv_views.garden_list, name='garden-list'),
     path('services/gardens/create/', serv_views.garden_create, name='garden-create'),
     path('services/gardens/<int:pk>/', serv_views.garden_detail, name='garden-detail'),
+    path('services/gardens/<int:garden_id>/members/add/', serv_views.add_garden_member, name='add-garden-member'),
     path('services/gardens/<int:garden_id>/tasks/create/', serv_views.task_create, name='task-create'),
     path('services/tasks/<int:pk>/', serv_views.task_detail, name='task-detail'),
     path('services/gardens/<int:garden_id>/expenses/add/', serv_views.add_expense, name='add-expense'),

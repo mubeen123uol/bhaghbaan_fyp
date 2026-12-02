@@ -52,7 +52,7 @@
                 <a href="{% url 'plant-list' %}?category={{ cat_key }}{% if query %}&q={{ query }}{% endif %}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold border transition flex-shrink-0 {% if selected_category == cat_key %}bg-brand-primary text-white border-brand-primary{% else %}bg-white text-gray-700 border-gray-200 hover:bg-gray-100{% endif %}">
                     {% if current_language == 'en' %}
                         {% if cat_key == 'VEGETABLE' %}Vegetables
-                        {% elif cat_key == 'FLOWER' %}Flowers
+                        {% elif cat_key == 'ORNAMENTAL' or cat_key == 'FLOWER' %}Ornamental & Flowers
                         {% elif cat_key == 'FRUIT' %}Fruits
                         {% elif cat_key == 'TREE' %}Trees
                         {% elif cat_key == 'HERB' %}Herbs

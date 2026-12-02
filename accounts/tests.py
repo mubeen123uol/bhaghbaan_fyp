@@ -63,3 +63,189 @@ class WebsiteVsAppViewTests(TestCase):
         body = b''.join(resp.streaming_content)
         self.assertTrue(body.startswith(b'PK\x03\x04'))
         self.assertGreater(len(body), 10_000)
+
+
+class AuthRolesAndAdminPortalTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from accounts.models import SellerProfile
+        from plants.models import Plant, Disease
+        from marketplace.models import Product, CommissionSetting
+
+        User = get_user_model()
+        self.admin = User.objects.create_user(
+            username='t_admin', password='admin123', role='ADMIN',
+            is_staff=True, is_superuser=True, city='Lahore'
+        )
+        self.homeowner = User.objects.create_user(
+            username='t_homeowner', password='password123', role='HOMEOWNER', city='Lahore', phone='03001000001'
+        )
+        self.gardener = User.objects.create_user(
+            username='t_mali', password='password123', role='GARDENER',
+            is_verified_professional=True, city='Lahore', phone='03001000002'
+        )
+        self.supervisor = User.objects.create_user(
+            username='t_sup', password='password123', role='SUPERVISOR',
+            is_verified_professional=True, city='Lahore', phone='03001000003'
+        )
+        self.seller = User.objects.create_user(
+            username='t_seller', password='password123', role='SELLER', city='Lahore', phone='03001000004'
+        )
+        self.seller_profile = SellerProfile.objects.create(
+            user=self.seller,
+            business_name='Green Nursery',
+            shop_address='Gulberg Lahore',
+            contact_phone='03001000004',
+            verification_status='VERIFIED',
+        )
+        Plant.objects.create(name_en='Rose', name_ur='گلاب', scientific_name='Rosa test', description_en='d', description_ur='d')
+        Disease.objects.create(name_en='Spot', name_ur='داغ', scientific_name='Spot sp', symptoms_en='s', symptoms_ur='s')
+        CommissionSetting.objects.get_or_create(id=1, defaults={'commission_percentage': 5.0, 'is_active': True})
+
+    def test_guest_redirected_from_protected_pages_and_can_view_public_pages(self):
+        from django.urls import reverse
+        for url_name in ('home', 'login', 'register', 'plant-list', 'marketplace-products', 'cart', 'gardener-directory'):
+            resp = self.client.get(reverse(url_name))
+            self.assertEqual(resp.status_code, 200, f"Public route {url_name} failed")
+
+        for protected in ('dashboard', 'profile', 'seller-apply', 'my-plants', 'care-calendar', 'garden-list', 'checkout', 'order-list', 'seller-dashboard', 'community-home', 'notifications', 'chatbot', 'diagnosis-history'):
+            resp = self.client.get(reverse(protected))
+            self.assertEqual(resp.status_code, 302, f"Protected route {protected} should redirect guest")
+            self.assertIn('/login/', resp.url)
+
+    def test_register_login_profile_language_and_logout_flow(self):
+        from django.urls import reverse
+        from accounts.models import User
+
+        # Duplicate username fails gracefully
+        resp_dup = self.client.post(reverse('register'), {
+            'username': 't_homeowner', 'password': 'password123', 'role': 'HOMEOWNER', 'city': 'Lahore', 'phone': '03009999999'
+        })
+        self.assertEqual(resp_dup.status_code, 200)
+
+        # Fresh registration succeeds
+        resp_reg = self.client.post(reverse('register'), {
+            'username': 'new_gardener_pk', 'email': 'ng@example.com', 'password': 'password123',
+            'role': 'GARDENER', 'city': 'Islamabad', 'phone': '03119998877', 'preferred_language': 'en'
+        })
+        self.assertRedirects(resp_reg, reverse('dashboard'))
+        user = User.objects.get(username='new_gardener_pk')
+        self.assertEqual(user.role, 'GARDENER')
+        self.assertEqual(user.preferred_language, 'en')
+
+        # Language switch ur / en
+        self.client.get(reverse('set-language', args=['ur']))
+        user.refresh_from_db()
+        self.assertEqual(user.preferred_language, 'ur')
+
+        # Update profile
+        self.client.post(reverse('profile'), {
+            'first_name': 'Zain', 'last_name': 'Ali', 'phone': '03119998877',
+            'city': 'Rawalpindi', 'preferred_language': 'en', 'bio': 'Gardener bio'
+        })
+        user.refresh_from_db()
+        self.assertEqual(user.city, 'Rawalpindi')
+        self.assertEqual(user.first_name, 'Zain')
+
+        # Logout
+        resp_out = self.client.get(reverse('logout'))
+        self.assertRedirects(resp_out, reverse('home'))
+
+    def test_every_user_role_renders_dashboard_cleanly_in_english_and_urdu(self):
+        from django.urls import reverse
+        for uname, pwd in [
+            ('t_admin', 'admin123'),
+            ('t_homeowner', 'password123'),
+            ('t_mali', 'password123'),
+            ('t_sup', 'password123'),
+            ('t_seller', 'password123'),
+        ]:
+            self.client.logout()
+            logged_in = self.client.login(username=uname, password=pwd)
+            self.assertTrue(logged_in, f"Login failed for {uname}")
+            for lang in ('en', 'ur'):
+                self.client.get(reverse('set-language', args=[lang]))
+                resp = self.client.get(reverse('dashboard'))
+                self.assertEqual(resp.status_code, 200, f"Dashboard failed for {uname} in {lang}")
+
+    def test_seller_application_and_admin_portal_access_and_actions(self):
+        from django.urls import reverse
+        from accounts.models import SellerProfile
+
+        # Non-admin users cannot access Django Admin
+        for uname in ('t_homeowner', 't_mali', 't_sup', 't_seller'):
+            self.client.logout()
+            self.client.login(username=uname, password='password123')
+            resp_adm = self.client.get('/admin/')
+            self.assertIn(resp_adm.status_code, (302, 403), f"{uname} should not enter /admin/")
+
+        # Homeowner applies to become seller -> PENDING
+        self.client.logout()
+        self.client.login(username='t_homeowner', password='password123')
+        resp_apply = self.client.post(reverse('seller-apply'), {
+            'business_name': 'Model Town Seeds',
+            'cnic_number': '35202-0000000-1',
+            'shop_address': 'Model Town Lahore',
+            'contact_phone': '03001000001'
+        })
+        self.assertRedirects(resp_apply, reverse('dashboard'))
+        sp = SellerProfile.objects.get(user=self.homeowner)
+        self.assertEqual(sp.verification_status, 'PENDING')
+
+        # Admin logs into /admin/ and tests all registered changelist pages + approve_sellers action
+        self.client.logout()
+        self.client.login(username='t_admin', password='admin123')
+        admin_models = [
+            '/admin/',
+            '/admin/accounts/user/',
+            '/admin/accounts/sellerprofile/',
+            '/admin/accounts/devicetoken/',
+            '/admin/plants/plant/',
+            '/admin/plants/disease/',
+            '/admin/plants/treatment/',
+            '/admin/ai_doctor/aisetting/',
+            '/admin/ai_doctor/diagnosis/',
+            '/admin/ai_doctor/chatsession/',
+            '/admin/care/userplant/',
+            '/admin/care/caretask/',
+            '/admin/care/weathersnapshot/',
+            '/admin/services/garden/',
+            '/admin/services/task/',
+            '/admin/services/expense/',
+            '/admin/marketplace/product/',
+            '/admin/marketplace/order/',
+            '/admin/marketplace/commissionsetting/',
+            '/admin/marketplace/commissionledger/',
+            '/admin/community/group/',
+            '/admin/community/chatroom/',
+            '/admin/community/message/',
+            '/admin/notifications/notification/',
+        ]
+        for path in admin_models:
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200, f"Admin page failed: {path}")
+
+        # Approve seller via admin action
+        resp_act = self.client.post('/admin/accounts/sellerprofile/', {
+            'action': 'approve_sellers',
+            '_selected_action': [str(sp.id)],
+        })
+        self.assertEqual(resp_act.status_code, 302)
+        sp.refresh_from_db()
+        self.assertEqual(sp.verification_status, 'VERIFIED')
+
+
+class SeedCommandEndToEndTests(TestCase):
+    def test_seed_db_populates_all_roles_plants_linked_diseases_and_products(self):
+        from django.core.management import call_command
+        from plants.models import Plant, Disease
+        from marketplace.models import Product
+        from accounts.models import User
+
+        call_command('seed_db')
+        self.assertEqual(Plant.objects.count(), 65)
+        self.assertEqual(Disease.objects.count(), 16)
+        self.assertEqual([d.name_en for d in Disease.objects.all() if d.plants.count() == 0], [])
+        self.assertEqual(Product.objects.count(), 23)
+        for uname in ('admin', 'ahmed', 'ali_mali', 'tariq_supervisor', 'bilal_nursery'):
+            self.assertTrue(User.objects.filter(username=uname).exists())

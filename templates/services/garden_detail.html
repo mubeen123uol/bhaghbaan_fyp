@@ -180,6 +180,27 @@
                     </p>
                     {% endfor %}
                 </div>
+
+                {% if user == garden.owner or user.role == 'SUPERVISOR' or user.is_superuser %}
+                    <form action="{% url 'add-garden-member' garden.id %}" method="POST" class="pt-3 border-t border-gray-100 space-y-2">
+                        {% csrf_token %}
+                        <select name="user_id" required class="w-full px-3 py-2 text-xs rounded-xl border border-gray-300">
+                            <option value="">-- {% if current_language == 'en' %}Select Mali / Supervisor{% else %}مالی یا نگران منتخب کریں{% endif %} --</option>
+                            {% for prof in available_gardeners %}
+                                <option value="{{ prof.id }}">{% if current_language == 'en' %}{{ prof.display_name_en }} ({{ prof.get_role_display_en }}){% else %}{{ prof.display_name_ur }} ({{ prof.get_role_display_ur }}){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                        <div class="flex gap-2">
+                            <select name="role" class="px-2 py-1.5 text-xs rounded-xl border border-gray-300 flex-grow">
+                                <option value="GARDENER">{% if current_language == 'en' %}Gardener (Mali){% else %}مالی{% endif %}</option>
+                                <option value="SUPERVISOR">{% if current_language == 'en' %}Supervisor{% else %}نگران{% endif %}</option>
+                            </select>
+                            <button type="submit" class="px-3 py-1.5 bg-brand-primary hover:bg-brand-dark text-white font-bold text-xs rounded-xl transition">
+                                {% if current_language == 'en' %}+ Add{% else %}+ شامل کریں{% endif %}
+                            </button>
+                        </div>
+                    </form>
+                {% endif %}
             </div>
 
             <!-- Garden Expenses List -->
@@ -196,7 +217,7 @@
                     <div class="p-2.5 rounded-xl border border-gray-100 flex justify-between items-center text-xs">
                         <div>
                             <span class="font-bold text-gray-800 block">{{ exp.title }}</span>
-                            <span class="text-[10px] text-gray-400">{{ exp.date|date:"d M Y" }}</span>
+                            <span class="text-[10px] text-gray-400">{{ exp.expense_date|date:"d M Y" }}</span>
                         </div>
                         <span class="font-bold text-emerald-700">Rs {{ exp.amount|floatformat:0 }}</span>
                     </div>

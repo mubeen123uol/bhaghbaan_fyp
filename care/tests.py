@@ -59,3 +59,76 @@ class CareAndWeatherTests(TestCase):
         self.assertEqual(task.status, 'POSTPONED')
         self.assertEqual(task.scheduled_date, today + timedelta(days=1))
         self.assertIn("بارش", task.weather_note)
+
+    def test_care_web_workflow_indoor_exemption_and_cross_user_isolation(self):
+        from django.urls import reverse
+        from django.core.management import call_command
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from notifications.models import Notification
+
+        other_user = User.objects.create_user(username='other_care_user', password='password123', city='Lahore')
+
+        self.client.login(username='care_user', password='password123')
+
+        # 1. Pre-fill query params on add-user-plant (?plant=...)
+        resp_get = self.client.get(reverse('add-user-plant'), {'plant': self.plant_tpl.id, 'nickname': 'My Balcony Tomato'})
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, f'value="{self.plant_tpl.id}" selected', html=False)
+
+        # 2. Create an indoor plant via POST
+        resp_post = self.client.post(reverse('add-user-plant'), {
+            'plant_template': self.plant_tpl.id,
+            'nickname': 'Indoor Mint Pot',
+            'location_description': 'Living Room',
+            'is_indoor': 'on',
+            'watering_interval_days': 3,
+        })
+        self.assertEqual(resp_post.status_code, 302)
+        indoor_plant = UserPlant.objects.get(nickname='Indoor Mint Pot')
+        self.assertTrue(indoor_plant.is_indoor)
+        self.assertGreater(CareTask.objects.filter(user_plant=indoor_plant).count(), 0)
+
+        # 3. Heavy rain postponement does NOT postpone indoor plant's today WATER task
+        today = date.today()
+        outdoor_task = CareTask.objects.create(user_plant=self.user_plant, task_type='WATER', scheduled_date=today, status='PENDING')
+        indoor_task = CareTask.objects.filter(user_plant=indoor_plant, task_type='WATER', scheduled_date=today).first()
+        WeatherSnapshot.objects.update_or_create(
+            city='Lahore',
+            defaults={'temperature': 21.0, 'precipitation_mm': 5.0, 'forecast_24h_rain_mm': 12.0, 'weather_condition': 'Rainy'}
+        )
+        resp_cal = self.client.get(reverse('care-calendar'))
+        self.assertEqual(resp_cal.status_code, 200)
+        outdoor_task.refresh_from_db()
+        self.assertEqual(outdoor_task.status, 'POSTPONED')
+        if indoor_task:
+            indoor_task.refresh_from_db()
+            self.assertEqual(indoor_task.status, 'PENDING')
+
+        # 4. Toggle task via AJAX
+        resp_toggle = self.client.post(
+            reverse('toggle-task', args=[outdoor_task.id]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_toggle.status_code, 200)
+        self.assertEqual(resp_toggle.json()['status'], 'COMPLETED')
+
+        # 5. Growth timeline photo upload
+        img = SimpleUploadedFile('growth.jpg', b'\xff\xd8\xff\xe0test', content_type='image/jpeg')
+        resp_photo = self.client.post(reverse('add-plant-photo', args=[indoor_plant.id]), {'photo': img, 'note': 'Sprouting well'})
+        self.assertRedirects(resp_photo, reverse('user-plant-detail', args=[indoor_plant.id]))
+        self.assertEqual(indoor_plant.health_photos.count(), 1)
+
+        # 6. send_reminders idempotency
+        call_command('send_reminders')
+        first_count = Notification.objects.filter(recipient=self.user, notification_type='CARE_REMINDER').count()
+        call_command('send_reminders')
+        second_count = Notification.objects.filter(recipient=self.user, notification_type='CARE_REMINDER').count()
+        self.assertEqual(first_count, second_count)
+
+        # 7. Cross-user isolation
+        self.client.logout()
+        self.client.login(username='other_care_user', password='password123')
+        resp_other_detail = self.client.get(reverse('user-plant-detail', args=[indoor_plant.id]))
+        self.assertEqual(resp_other_detail.status_code, 404)
+        resp_other_toggle = self.client.post(reverse('toggle-task', args=[outdoor_task.id]))
+        self.assertEqual(resp_other_toggle.status_code, 404)

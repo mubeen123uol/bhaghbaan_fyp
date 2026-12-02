@@ -103,7 +103,7 @@
                                 {% if current_language == 'en' %}{{ product.seller.business_name_en }}{% else %}{{ product.seller.business_name_ur }}{% endif %}
                             </span>
                             <span class="text-[10px] text-gray-500 block">
-                                {% if current_language == 'en' %}City:{% else %}شہر:{% endif %} {{ product.seller.city }}
+                                {% if current_language == 'en' %}City:{% else %}شہر:{% endif %} {{ product.seller.user.city }}
                             </span>
                         </div>
                         <span class="text-xs font-bold px-2 py-1 bg-emerald-100 text-emerald-800 rounded-lg">

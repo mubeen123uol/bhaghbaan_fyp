@@ -146,7 +146,7 @@
         <div class="pt-6 border-t border-gray-100 space-y-4">
             
             <!-- Gardener starts assigned task -->
-            {% if task.state == 'ASSIGNED' and user == task.assigned_to or user == task.garden.owner %}
+            {% if can_start %}
                 <form method="POST">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="start">
@@ -157,7 +157,7 @@
             {% endif %}
 
             <!-- Gardener submits report with photo proof -->
-            {% if task.state == 'IN_PROGRESS' and user == task.assigned_to %}
+            {% if can_submit %}
                 <div class="bg-gray-50 p-6 rounded-2xl border border-gray-200">
                     <h4 class="font-bold text-gray-900 text-sm mb-3">
                         {% if current_language == 'en' %}Submit Task Completion Report{% else %}کام مکمل کرنے کی رپورٹ جمع کروائیں{% endif %}
@@ -185,7 +185,7 @@
             {% endif %}
 
             <!-- Homeowner or Supervisor reviews & approves or rejects -->
-            {% if task.state == 'SUBMITTED' and user == task.garden.owner or user.role == 'SUPERVISOR' %}
+            {% if can_review %}
                 <div class="bg-gray-50 p-6 rounded-2xl border border-gray-200 space-y-4">
                     <h4 class="font-bold text-gray-900 text-sm">
                         {% if current_language == 'en' %}Review & Approve Task Report{% else %}مالی کے کام کی جانچ و منظوری{% endif %}

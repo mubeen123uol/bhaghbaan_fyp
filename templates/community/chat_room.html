@@ -75,7 +75,7 @@
         <div class="p-4 bg-white border-t border-gray-200">
             <form id="chat-input-form" method="POST" enctype="multipart/form-data" class="flex items-center gap-2">
                 {% csrf_token %}
-                <input type="text" name="content" id="message-input" placeholder="{% if current_language == 'en' %}Type your message here...{% else %}اپنا پیغام یہاں لکھیں...{% endif %}" autocomplete="off" required class="flex-grow px-4 py-3 text-xs rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary">
+                <input type="text" name="content" id="message-input" placeholder="{% if current_language == 'en' %}Type your message here...{% else %}اپنا پیغام یہاں لکھیں...{% endif %}" autocomplete="off" class="flex-grow px-4 py-3 text-xs rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary">
                 
                 <label class="p-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl cursor-pointer transition" title="{% if current_language == 'en' %}Attach photo{% else %}تصویر اٹیچ کریں{% endif %}">
                     <i class="fa-solid fa-paperclip text-sm"></i>
@@ -119,6 +119,14 @@
             wsStatus.textContent = "{{ current_language }}" === "en" ? "Live Connected" : "لائیو جڑا ہوا";
         };
 
+        function escapeHtml(text) {
+            return String(text || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
         chatSocket.onmessage = function(e) {
             const data = JSON.parse(e.data);
             if (emptyNotice) emptyNotice.remove();
@@ -126,13 +134,16 @@
             const isMe = (data.sender_id === currentUserId);
             const bubble = document.createElement('div');
             bubble.className = `flex items-start ${isMe ? 'justify-end' : 'justify-start'} space-x-2 {% if is_rtl %}space-x-reverse{% endif %}`;
-            
+            const safeName = escapeHtml(data.sender_name);
+            const safeContent = escapeHtml(data.content);
+            const safeTime = escapeHtml(data.created_at);
+
             bubble.innerHTML = `
-                ${!isMe ? `<div class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-bold flex-shrink-0">${data.sender_name.slice(0,1).toUpperCase()}</div>` : ''}
+                ${!isMe ? `<div class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-bold flex-shrink-0">${safeName.slice(0,1).toUpperCase()}</div>` : ''}
                 <div class="max-w-md p-3.5 rounded-2xl text-xs leading-relaxed ${isMe ? 'bg-brand-primary text-white rounded-tl-none' : 'bg-white border border-gray-200 text-gray-800 rounded-tr-none shadow-sm'}">
-                    ${!isMe ? `<strong class="text-emerald-700 block mb-0.5">${data.sender_name}</strong>` : ''}
-                    <p class="whitespace-pre-line">${data.content}</p>
-                    <span class="block text-[9px] mt-1 text-end ${isMe ? 'text-emerald-200' : 'text-gray-400'}">${data.created_at}</span>
+                    ${!isMe ? `<strong class="text-emerald-700 block mb-0.5">${safeName}</strong>` : ''}
+                    <p class="whitespace-pre-line">${safeContent}</p>
+                    <span class="block text-[9px] mt-1 text-end ${isMe ? 'text-emerald-200' : 'text-gray-400'}">${safeTime}</span>
                 </div>
             `;
             messagesContainer.appendChild(bubble);
@@ -149,13 +160,15 @@
 
     // Intercept form submit if WebSocket is active and no image file is being attached
     inputForm.addEventListener('submit', function(e) {
+        const text = messageInput.value.trim();
+        if (!text && !imageInput.files.length) {
+            e.preventDefault();
+            return;
+        }
         if (chatSocket && chatSocket.readyState === WebSocket.OPEN && !imageInput.files.length) {
             e.preventDefault();
-            const text = messageInput.value.trim();
-            if (text) {
-                chatSocket.send(JSON.stringify({ 'message': text }));
-                messageInput.value = '';
-            }
+            chatSocket.send(JSON.stringify({ 'message': text }));
+            messageInput.value = '';
         }
     });
 </script>

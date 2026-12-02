@@ -62,9 +62,32 @@ def garden_detail(request, pk):
     })
 
 @login_required
+def add_garden_member(request, garden_id):
+    garden = get_object_or_404(Garden, id=garden_id)
+    is_sup = garden.members.filter(user=request.user, role='SUPERVISOR').exists()
+    if garden.owner != request.user and not is_sup and not request.user.is_superuser:
+        messages.error(request, "صرف باغ کا مالک یا نگران ٹیم ممبر شامل کر سکتا ہے۔")
+        return redirect('garden-detail', pk=garden.pk)
+
+    if request.method == 'POST':
+        user_id = request.POST.get('user_id')
+        role = request.POST.get('role', 'GARDENER')
+        if role not in ('GARDENER', 'SUPERVISOR'):
+            role = 'GARDENER'
+        target_user = get_object_or_404(User, id=user_id)
+        GardenMember.objects.update_or_create(
+            garden=garden,
+            user=target_user,
+            defaults={'role': role}
+        )
+        messages.success(request, f"{target_user.display_name_en} کو باغ کی ٹیم میں شامل کر دیا گیا ہے۔")
+    return redirect('garden-detail', pk=garden.pk)
+
+@login_required
 def task_create(request, garden_id):
     garden = get_object_or_404(Garden, id=garden_id)
-    if garden.owner != request.user and request.user.role != 'SUPERVISOR':
+    is_sup = garden.members.filter(user=request.user, role='SUPERVISOR').exists()
+    if garden.owner != request.user and not is_sup and not request.user.is_superuser:
         messages.error(request, "صرف باغ کا مالک یا نگران نیا کام تفویض کر سکتا ہے۔")
         return redirect('garden-detail', pk=garden.pk)
 
@@ -97,6 +120,17 @@ def task_detail(request, pk):
     task = get_object_or_404(Task, pk=pk)
     user = request.user
 
+    # Permission check: must be garden owner, member, assignee, or superuser
+    is_authorized = (
+        task.garden.owner == user
+        or task.assigned_to == user
+        or task.garden.members.filter(user=user).exists()
+        or user.is_superuser
+    )
+    if not is_authorized:
+        messages.error(request, "آپ کو اس ٹاسک تک رسائی کی اجازت نہیں ہے۔")
+        return redirect('garden-list')
+
     # Handle 5-State Transitions
     if request.method == 'POST':
         action = request.POST.get('action') # 'start', 'submit_report', 'approve', 'reject'
@@ -121,11 +155,26 @@ def task_detail(request, pk):
 
         return redirect('task-detail', pk=task.pk)
 
-    return render(request, 'services/task_detail.html', {'task': task, 'user': user})
+    return render(request, 'services/task_detail.html', {
+        'task': task,
+        'user': user,
+        'can_start': task.can_transition_to('IN_PROGRESS', user) and task.state == 'ASSIGNED',
+        'can_submit': task.can_transition_to('SUBMITTED', user),
+        'can_review': task.can_transition_to('APPROVED', user),
+    })
 
 @login_required
 def add_expense(request, garden_id):
     garden = get_object_or_404(Garden, id=garden_id)
+    is_authorized = (
+        garden.owner == request.user
+        or garden.members.filter(user=request.user).exists()
+        or request.user.is_superuser
+    )
+    if not is_authorized:
+        messages.error(request, "آپ کو اس باغ میں خرچہ درج کرنے کی اجازت نہیں ہے۔")
+        return redirect('garden-list')
+
     if request.method == 'POST':
         title = request.POST.get('title')
         cat = request.POST.get('category', 'LABOR')

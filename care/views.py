@@ -46,9 +46,17 @@ def add_user_plant(request):
         messages.success(request, f"پودا '{nickname}' کامیابی کے ساتھ آپ کے ڈیجیٹل باغ میں شامل کر دیا گیا!")
         return redirect('user-plant-detail', pk=up.pk)
 
+    selected_plant_id = request.GET.get('plant', '').strip()
+    initial_nickname = request.GET.get('nickname', '').strip()
+    selected_tpl = Plant.objects.filter(id=selected_plant_id).first() if selected_plant_id.isdigit() else None
+    default_interval = selected_tpl.watering_interval_days if selected_tpl else 2
+
     return render(request, 'care/add_user_plant.html', {
         'plant_templates': templates,
         'user_gardens': user_gardens,
+        'selected_plant_id': selected_plant_id,
+        'initial_nickname': initial_nickname,
+        'default_interval': default_interval,
     })
 
 @login_required

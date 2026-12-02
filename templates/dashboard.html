@@ -42,6 +42,12 @@
                     {% if current_language == 'en' %}Seller Portal{% else %}سیلر پورٹل{% endif %}
                 </a>
             {% endif %}
+            {% if user.is_staff or user.role == 'ADMIN' %}
+                <a href="/admin/" class="px-4 py-2 bg-gray-900 hover:bg-gray-800 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center">
+                    <i class="fa-solid fa-shield-halved mr-1.5 ml-1.5"></i>
+                    {% if current_language == 'en' %}Admin Portal{% else %}ایڈمن پورٹل{% endif %}
+                </a>
+            {% endif %}
         </div>
     </div>
 

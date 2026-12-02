@@ -51,8 +51,9 @@ class AIDoctorService:
     def _generate_with_gemini(cls, api_key, contents, config=None):
         """Invoke Google Gen AI SDK with automatic fallback across unavailable/404 or 503-busy model IDs."""
         from google import genai
+        from google.genai import types
 
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=12000))
         last_exc = None
         for model_name in cls._get_gemini_models():
             try:
@@ -72,6 +73,8 @@ class AIDoctorService:
                     or 'unavailable' in err_text
                     or 'high demand' in err_text
                     or 'deadline' in err_text
+                    or 'timeout' in err_text
+                    or 'timed out' in err_text
                 )
                 if is_retryable_model_err:
                     logger.warning(f"Gemini model '{model_name}' unavailable ({exc}); trying fallback model.")

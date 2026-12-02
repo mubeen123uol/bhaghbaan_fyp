@@ -76,7 +76,7 @@ class GardenService:
                 notification_type='TASK_UPDATE',
                 title="رپورٹ موصول ہوئی",
                 body=f"مالی {actor_user.username} نے ٹاسک '{task.title}' کی رپورٹ جمع کرا دی ہے۔",
-                target_url=f"/services/gardens/{task.garden.id}/tasks/{task.id}/"
+                target_url=f"/services/tasks/{task.id}/"
             )
 
         # Handle approval
@@ -92,7 +92,7 @@ class GardenService:
                     notification_type='TASK_UPDATE',
                     title="کام منظور ہو گیا",
                     body=f"آپ کا کام '{task.title}' منظور کر لیا گیا ہے۔ شاباش!",
-                    target_url=f"/services/gardens/{task.garden.id}/tasks/{task.id}/"
+                    target_url=f"/services/tasks/{task.id}/"
                 )
 
         # Handle rejection / revision request
@@ -107,7 +107,7 @@ class GardenService:
                     notification_type='TASK_UPDATE',
                     title="رپورٹ واپس بھیجی گئی",
                     body=f"ٹاسک '{task.title}' کی رپورٹ میں بہتری کی ضرورت ہے: {notes}",
-                    target_url=f"/services/gardens/{task.garden.id}/tasks/{task.id}/"
+                    target_url=f"/services/tasks/{task.id}/"
                 )
 
         return task

@@ -81,16 +81,20 @@ class Task(models.Model):
         CREATED -> ASSIGNED -> IN_PROGRESS -> SUBMITTED -> APPROVED
         or SUBMITTED -> IN_PROGRESS (on supervisor rejection)
         """
+        is_garden_supervisor = (
+            user.is_superuser
+            or self.garden.members.filter(user=user, role='SUPERVISOR').exists()
+        )
         if self.state == 'CREATED' and new_state == 'ASSIGNED':
-            return user == self.garden.owner or user.role == 'SUPERVISOR'
+            return user == self.garden.owner or is_garden_supervisor
         if self.state == 'ASSIGNED' and new_state == 'IN_PROGRESS':
-            return user == self.assigned_to or user == self.garden.owner
+            return user == self.assigned_to or user == self.garden.owner or user.is_superuser
         if self.state == 'IN_PROGRESS' and new_state == 'SUBMITTED':
-            return user == self.assigned_to
+            return user == self.assigned_to or user.is_superuser
         if self.state == 'SUBMITTED' and new_state == 'APPROVED':
-            return user == self.garden.owner or user.role == 'SUPERVISOR'
+            return user == self.garden.owner or is_garden_supervisor
         if self.state == 'SUBMITTED' and new_state == 'IN_PROGRESS':
-            return user == self.garden.owner or user.role == 'SUPERVISOR'
+            return user == self.garden.owner or is_garden_supervisor
         return False
 
     @property

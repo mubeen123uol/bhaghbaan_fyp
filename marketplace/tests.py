@@ -70,3 +70,86 @@ class MarketplaceTests(TestCase):
         # Advance SHIPPED -> DELIVERED
         MarketplaceService.update_order_status(order, 'DELIVERED', self.seller_user)
         self.assertEqual(order.status, 'DELIVERED')
+
+    def test_web_cart_checkout_cancellation_stock_restore_and_seller_rbac(self):
+        from django.urls import reverse
+        from django.core.exceptions import ValidationError
+
+        pending_seller_user = User.objects.create_user(username='pending_seller', password='password123', role='SELLER')
+        SellerProfile.objects.create(
+            user=pending_seller_user,
+            business_name='Pending Nursery',
+            shop_address='Lahore',
+            contact_phone='03009991111',
+            verification_status='PENDING',
+        )
+        other_verified_seller_user = User.objects.create_user(username='other_seller', password='password123', role='SELLER')
+        other_verified_profile = SellerProfile.objects.create(
+            user=other_verified_seller_user,
+            business_name='Other Verified Nursery',
+            shop_address='Islamabad',
+            contact_phone='03008881111',
+            verification_status='VERIFIED',
+        )
+
+        # 1. Guest can browse catalog, view product, add to cart (invalid negative qty clamped to 1)
+        resp_list = self.client.get(reverse('marketplace-products'), {'category': 'PLANTS'})
+        self.assertEqual(resp_list.status_code, 200)
+        self.client.post(reverse('add-to-cart', args=[self.product.id]), {'quantity': '-3'})
+        cart_resp = self.client.get(reverse('cart'))
+        self.assertEqual(cart_resp.status_code, 200)
+        self.assertEqual(self.client.session['cart'][str(self.product.id)], 1)
+
+        # 2. Buyer logs in & completes COD checkout via Web UI
+        self.client.login(username='test_buyer', password='password123')
+        resp_checkout = self.client.post(reverse('checkout'), {
+            'shipping_address': 'House 22, Model Town',
+            'shipping_city': 'Lahore',
+            'contact_phone': '03001234567',
+        })
+        self.assertEqual(resp_checkout.status_code, 302)
+        order = Order.objects.get(buyer=self.buyer)
+        self.assertEqual(order.subtotal, Decimal('500.00'))
+        self.assertEqual(order.total_amount, Decimal('700.00'))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_quantity, 9)
+
+        # Unrelated user cannot view buyer's order detail
+        self.client.logout()
+        self.client.login(username='other_seller', password='password123')
+        self.assertRedirects(self.client.get(reverse('order-detail', args=[order.id])), reverse('order-list'))
+
+        # Unrelated verified seller CANNOT mutate test_seller_user's order status
+        self.client.post(reverse('seller-dashboard'), {
+            'update_order_status': '1',
+            'order_id': str(order.id),
+            'new_status': 'CONFIRMED',
+        })
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'PLACED')
+
+        # 3. Pending seller CANNOT publish APPROVED product via seller_dashboard
+        self.client.logout()
+        self.client.login(username='pending_seller', password='password123')
+        self.client.post(reverse('seller-dashboard'), {
+            'add_product': '1',
+            'title': 'Unverified Item',
+            'category': 'SEEDS',
+            'description': 'Should not be auto-approved',
+            'price': '200',
+            'stock_quantity': '5',
+        })
+        self.assertFalse(Product.objects.filter(title='Unverified Item', status='APPROVED').exists())
+
+        # 4. True seller cancels order -> restores stock from 9 back to 10
+        self.client.logout()
+        self.client.login(username='test_seller_user', password='password123')
+        self.client.post(reverse('seller-dashboard'), {
+            'update_order_status': '1',
+            'order_id': str(order.id),
+            'new_status': 'CANCELLED',
+        })
+        order.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertEqual(order.status, 'CANCELLED')
+        self.assertEqual(self.product.stock_quantity, 10)

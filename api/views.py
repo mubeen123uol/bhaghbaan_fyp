@@ -1,4 +1,5 @@
 from django.db import models
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status, permissions, viewsets, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -232,9 +233,14 @@ class GardenViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def members(self, request, pk=None):
         garden = self.get_object()
+        is_sup = garden.members.filter(user=request.user, role='SUPERVISOR').exists()
+        if garden.owner != request.user and not is_sup and not request.user.is_superuser:
+            raise PermissionDenied("Only the garden owner or supervisor can add team members.")
         user_id = request.data.get('user_id')
         role = request.data.get('role', 'GARDENER')
-        target_user = User.objects.get(id=user_id)
+        if role not in ('GARDENER', 'SUPERVISOR'):
+            role = 'GARDENER'
+        target_user = get_object_or_404(User, id=user_id)
         gm, _ = GardenMember.objects.update_or_create(garden=garden, user=target_user, defaults={'role': role})
         return Response({'message': f"User {target_user.username} added as {role}"})
 
@@ -247,14 +253,28 @@ class TaskViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False) or not self.request.user.is_authenticated:
             return Task.objects.none()
+        user = self.request.user
+        qs = (
+            Task.objects.all()
+            if user.is_superuser
+            else Task.objects.filter(
+                models.Q(garden__owner=user)
+                | models.Q(garden__members__user=user)
+                | models.Q(assigned_to=user)
+            ).distinct()
+        )
         garden_id = self.request.query_params.get('garden')
         if garden_id:
-            return Task.objects.filter(garden_id=garden_id)
-        user = self.request.user
-        return Task.objects.filter(garden__owner=user) | Task.objects.filter(assigned_to=user)
+            qs = qs.filter(garden_id=garden_id)
+        return qs
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        garden = serializer.validated_data.get('garden')
+        user = self.request.user
+        is_sup = garden.members.filter(user=user, role='SUPERVISOR').exists() if garden else False
+        if garden and garden.owner != user and not is_sup and not user.is_superuser:
+            raise PermissionDenied("You do not have permission to create tasks in this garden.")
+        serializer.save(created_by=user)
 
     @action(detail=True, methods=['post'], parser_classes=[MultiPartParser, FormParser, JSONParser])
     def transition(self, request, pk=None):
@@ -277,15 +297,31 @@ class ExpenseViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False) or not self.request.user.is_authenticated:
             return Expense.objects.none()
+        user = self.request.user
+        qs = (
+            Expense.objects.all()
+            if user.is_superuser
+            else Expense.objects.filter(
+                models.Q(garden__owner=user) | models.Q(garden__members__user=user)
+            ).distinct()
+        )
         garden_id = self.request.query_params.get('garden')
         if garden_id:
-            return Expense.objects.filter(garden_id=garden_id)
-        return Expense.objects.filter(garden__owner=self.request.user)
+            qs = qs.filter(garden_id=garden_id)
+        return qs
 
     def perform_create(self, serializer):
         garden_id = self.request.data.get('garden')
-        garden = Garden.objects.get(id=garden_id)
-        serializer.save(garden=garden, recorded_by=self.request.user)
+        garden = get_object_or_404(Garden, id=garden_id)
+        user = self.request.user
+        is_authorized = (
+            garden.owner == user
+            or garden.members.filter(user=user).exists()
+            or user.is_superuser
+        )
+        if not is_authorized:
+            raise PermissionDenied("You do not have permission to record expenses for this garden.")
+        serializer.save(garden=garden, recorded_by=user)
 
 
 class NearbyProfessionalsAPIView(APIView):
@@ -416,14 +452,14 @@ class RoomMessagesAPIView(generics.ListCreateAPIView):
         room_id = self.kwargs.get('room_id')
         if not room_id:
             return Message.objects.none()
-        room = ChatRoom.objects.get(id=room_id)
+        room = get_object_or_404(ChatRoom, id=room_id)
         if not room.can_access(self.request.user):
             raise PermissionDenied("You do not have access to this chat room.")
         return Message.objects.filter(room=room, is_hidden=False)
 
     def perform_create(self, serializer):
         room_id = self.kwargs.get('room_id')
-        room = ChatRoom.objects.get(id=room_id)
+        room = get_object_or_404(ChatRoom, id=room_id)
         if not room.can_access(self.request.user):
             raise PermissionDenied("You do not have access to this chat room.")
         serializer.save(sender=self.request.user, room=room)
