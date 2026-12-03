@@ -51,7 +51,7 @@
 
             <!-- Drag and Drop Box with Viewfinder Corners -->
             <div class="border-2 border-dashed border-emerald-300 hover:border-emerald-500 rounded-3xl p-6 sm:p-10 text-center bg-gradient-to-b from-emerald-50/40 via-white to-emerald-50/20 hover:from-emerald-50/60 transition cursor-pointer relative group" id="drop-zone">
-                <input type="file" name="image" id="file-input" accept="image/*" required class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                <input type="file" name="image" id="file-input" accept="image/jpeg,image/png,.jpg,.jpeg,.png" required class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
                 
                 <!-- Viewfinder Corner Accents -->
                 <div class="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-emerald-600 rounded-tl pointer-events-none"></div>
@@ -73,20 +73,20 @@
                         </span>
                         <span class="text-xs text-gray-500 block mt-1">
                             {% if current_language == 'en' %}
-                                Supports JPEG, PNG, WEBP (Smartphone Camera or Gallery)
+                                Supports JPEG or PNG (Smartphone Camera or Gallery, max 5 MB)
                             {% else %}
-                                موبائل کیمرہ یا گیلری سے JPEG یا PNG تصویر
+                                موبائل کیمرہ یا گیلری سے JPEG یا PNG تصویر (زیادہ سے زیادہ 5 MB)
                             {% endif %}
                         </span>
                     </div>
 
                     <!-- Dual Touch Action Buttons for Mobile -->
-                    <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2 max-w-md mx-auto">
-                        <button type="button" onclick="document.getElementById('file-input').click()" class="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 active:scale-95">
+                    <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2 max-w-md mx-auto relative z-20">
+                        <button type="button" onclick="openCameraPicker()" class="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 active:scale-95">
                             <i class="fa-solid fa-camera text-sm"></i>
                             <span>{% if current_language == 'en' %}Take Live Photo (Camera){% else %}کیمرہ کھولیں (لائیو تصویر){% endif %}</span>
                         </button>
-                        <button type="button" onclick="document.getElementById('file-input').click()" class="w-full sm:w-auto px-5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl border border-gray-200 shadow-sm transition flex items-center justify-center gap-2 active:scale-95">
+                        <button type="button" onclick="openGalleryPicker()" class="w-full sm:w-auto px-5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl border border-gray-200 shadow-sm transition flex items-center justify-center gap-2 active:scale-95">
                             <i class="fa-regular fa-images text-sm text-brand-primary"></i>
                             <span>{% if current_language == 'en' %}Choose from Gallery{% else %}گیلری سے تصویر منتخب کریں{% endif %}</span>
                         </button>
@@ -277,12 +277,47 @@
     const loadingState = document.getElementById('loading-state');
     const submitBtn = document.getElementById('submit-btn');
 
+    function openCameraPicker() {
+        fileInput.setAttribute('capture', 'environment');
+        fileInput.click();
+    }
+
+    function openGalleryPicker() {
+        fileInput.removeAttribute('capture');
+        fileInput.click();
+    }
+
     fileInput.addEventListener('change', function(e) {
         const file = e.target.files[0];
         if (file) {
             const reader = new FileReader();
-            reader.onload = function(e) {
-                imagePreview.src = e.target.result;
+            reader.onload = function(ev) {
+                const dataUrl = ev.target.result;
+                // Auto-downscale genuine oversized high-megapixel phone camera photos (>1600px) so mobile uploads succeed smoothly
+                if (file.size > 4.5 * 1024 * 1024 && (file.type === 'image/jpeg' || file.type === 'image/png')) {
+                    const tmpImg = new Image();
+                    tmpImg.onload = function() {
+                        const maxSide = Math.max(tmpImg.width, tmpImg.height);
+                        if (maxSide > 1600) {
+                            const scale = 1600 / maxSide;
+                            const canvas = document.createElement('canvas');
+                            canvas.width = Math.round(tmpImg.width * scale);
+                            canvas.height = Math.round(tmpImg.height * scale);
+                            canvas.getContext('2d').drawImage(tmpImg, 0, 0, canvas.width, canvas.height);
+                            canvas.toBlob(function(blob) {
+                                if (blob) {
+                                    const resized = new File([blob], file.name.replace(/\.png$/i, '.jpg'), { type: 'image/jpeg' });
+                                    const dt = new DataTransfer();
+                                    dt.items.add(resized);
+                                    fileInput.files = dt.files;
+                                    fileName.textContent = resized.name + ' (' + (resized.size / (1024 * 1024)).toFixed(2) + ' MB compressed)';
+                                }
+                            }, 'image/jpeg', 0.85);
+                        }
+                    };
+                    tmpImg.src = dataUrl;
+                }
+                imagePreview.src = dataUrl;
                 fileName.textContent = file.name + ' (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)';
                 uploadPrompt.classList.add('hidden');
                 previewContainer.classList.remove('hidden');

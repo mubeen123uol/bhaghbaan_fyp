@@ -486,13 +486,15 @@
         {% block content %}{% endblock %}
     </main>
 
-    <!-- Floating Chatbot Action Button -->
-    <a id="chatbot-fab" href="{% url 'chatbot' %}" class="fixed bottom-6 {% if is_rtl %}left-4 sm:left-6{% else %}right-4 sm:right-6{% endif %} z-40 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white p-3.5 rounded-full shadow-2xl flex items-center space-x-2 {% if is_rtl %}space-x-reverse{% endif %} group transition transform hover:scale-110" title="{% if current_language == 'en' %}AI Gardening Chatbot{% else %}باغبانی چیٹ بوٹ{% endif %}">
-        <i class="fa-solid fa-headset text-xl"></i>
-        <span class="text-xs font-bold max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-xs transition-all duration-300 ease-in-out px-0 group-hover:px-1">
-            {% if current_language == 'en' %}Garden AI Chat{% else %}باغبانی چیٹ بوٹ{% endif %}
-        </span>
-    </a>
+    <!-- Floating Chatbot Action Button (hidden inside chatbot & chat rooms to prevent input overlap) -->
+    {% if request.resolver_match.url_name != 'chatbot' and request.resolver_match.url_name != 'chat-room' %}
+        <a id="chatbot-fab" href="{% url 'chatbot' %}" class="fixed bottom-6 {% if is_rtl %}left-4 sm:left-6{% else %}right-4 sm:right-6{% endif %} z-40 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white p-3.5 rounded-full shadow-2xl flex items-center space-x-2 {% if is_rtl %}space-x-reverse{% endif %} group transition transform hover:scale-110" title="{% if current_language == 'en' %}AI Gardening Chatbot{% else %}باغبانی چیٹ بوٹ{% endif %}">
+            <i class="fa-solid fa-headset text-xl"></i>
+            <span class="text-xs font-bold max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-xs transition-all duration-300 ease-in-out px-0 group-hover:px-1">
+                {% if current_language == 'en' %}Garden AI Chat{% else %}باغبانی چیٹ بوٹ{% endif %}
+            </span>
+        </a>
+    {% endif %}
 
     <!-- Native App-Style Mobile Bottom Navigation Dock (Shown only in APK / App View) -->
     <nav id="app-bottom-dock" class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-2xl py-1.5 px-2">
@@ -556,8 +558,8 @@
                         {% endif %}
                     </p>
                     <p class="text-xs text-emerald-400 font-medium">
-                        BS Information Engineering Technology<br/>
-                        University of Lahore, Lahore
+                        BS Software Engineering (Session 2022–2026)<br/>
+                        The Superior University, Lahore
                     </p>
                 </div>
 

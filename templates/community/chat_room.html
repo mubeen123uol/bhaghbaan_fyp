@@ -9,8 +9,8 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <div class="bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden flex flex-col h-[75vh]">
+<div class="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-8">
+    <div class="bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden flex flex-col h-[calc(100dvh-13.5rem)] sm:h-[75vh] min-h-[380px]">
         
         <!-- Room Header -->
         <div class="p-4 bg-brand-primary text-white flex items-center justify-between">
@@ -72,18 +72,18 @@
         </div>
 
         <!-- Input Bar with WebSocket Send + HTTP Fallback -->
-        <div class="p-4 bg-white border-t border-gray-200">
+        <div class="p-3 sm:p-4 bg-white border-t border-gray-200">
             <form id="chat-input-form" method="POST" enctype="multipart/form-data" class="flex items-center gap-2">
                 {% csrf_token %}
-                <input type="text" name="content" id="message-input" placeholder="{% if current_language == 'en' %}Type your message here...{% else %}اپنا پیغام یہاں لکھیں...{% endif %}" autocomplete="off" class="flex-grow px-4 py-3 text-xs rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary">
+                <input type="text" name="content" id="message-input" placeholder="{% if current_language == 'en' %}Type your message here...{% else %}اپنا پیغام یہاں لکھیں...{% endif %}" autocomplete="off" class="flex-grow min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 text-xs rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary">
                 
-                <label class="p-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl cursor-pointer transition" title="{% if current_language == 'en' %}Attach photo{% else %}تصویر اٹیچ کریں{% endif %}">
+                <label class="p-2.5 sm:p-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl cursor-pointer transition flex-shrink-0" title="{% if current_language == 'en' %}Attach photo{% else %}تصویر اٹیچ کریں{% endif %}">
                     <i class="fa-solid fa-paperclip text-sm"></i>
                     <input type="file" name="image_attachment" id="image-input" accept="image/*" class="hidden">
                 </label>
 
-                <button type="submit" id="send-btn" class="px-6 py-3 bg-brand-primary hover:bg-brand-dark text-white font-bold text-xs rounded-2xl shadow-md transition flex items-center">
-                    <i class="fa-solid fa-paper-plane mr-1.5 ml-1.5"></i>
+                <button type="submit" id="send-btn" class="px-3.5 sm:px-6 py-2.5 sm:py-3 bg-brand-primary hover:bg-brand-dark text-white font-bold text-xs rounded-2xl shadow-md transition flex items-center flex-shrink-0">
+                    <i class="fa-solid fa-paper-plane mr-1 ml-1"></i>
                     <span>{% if current_language == 'en' %}Send{% else %}بھیجیں{% endif %}</span>
                 </button>
             </form>

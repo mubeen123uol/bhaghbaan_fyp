@@ -13,9 +13,9 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private static final String START_URL = "https://" + APP_HOST + "/?app=1";
     private static final int FILE_CHOOSER_REQ = 1001;
     private static final int CAMERA_PERM_REQ = 1002;
+    private static final int AUDIO_PERM_REQ = 1003;
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -52,21 +53,13 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private Uri pendingCameraUri;
     private WebChromeClient.FileChooserParams pendingChooserParams;
+    private PermissionRequest pendingWebPermissionRequest;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        // Edge-to-edge: let web content draw behind status/nav bars so safe-area-inset CSS works
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            getWindow().getAttributes().layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
-        getWindow().setFlags(
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        );
+        cleanupOldCaptures();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#f9fafb"));
@@ -167,7 +160,7 @@ public class MainActivity extends Activity {
         settings.setTextZoom(100);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " BaghbaanApp/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " BaghbaanApp/1.1");
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -176,8 +169,11 @@ public class MainActivity extends Activity {
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                startActivity(intent);
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                }
             }
         });
 
@@ -224,6 +220,26 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                if (request == null || request.getOrigin() == null) {
+                    return;
+                }
+                if (!APP_HOST.equalsIgnoreCase(request.getOrigin().getHost())) {
+                    request.deny();
+                    return;
+                }
+                for (String res : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        pendingWebPermissionRequest = request;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERM_REQ);
+                        return;
+                    }
+                }
+                runOnUiThread(() -> request.grant(request.getResources()));
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams fileChooserParams) {
                 if (filePathCallback != null) {
                     filePathCallback.onReceiveValue(null);
@@ -242,13 +258,31 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void cleanupOldCaptures() {
+        try {
+            File captureDir = new File(getCacheDir(), "camera_captures");
+            File[] files = captureDir.listFiles();
+            if (files != null) {
+                long cutoff = System.currentTimeMillis() - 3600_000L;
+                for (File f : files) {
+                    if (f.lastModified() < cutoff) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void launchFileOrCameraChooser() {
         List<Intent> extraIntents = new ArrayList<>();
         pendingCameraUri = null;
+        Intent takePhotoIntent = null;
 
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            Intent takePhotoIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-            if (takePhotoIntent.resolveActivity(getPackageManager()) != null) {
+            Intent camIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (camIntent.resolveActivity(getPackageManager()) != null) {
                 try {
                     File captureDir = new File(getCacheDir(), "camera_captures");
                     if (!captureDir.exists()) {
@@ -256,12 +290,21 @@ public class MainActivity extends Activity {
                     }
                     File photoFile = File.createTempFile("leaf_", ".jpg", captureDir);
                     pendingCameraUri = CameraFileProvider.getUriForFile(getPackageName() + ".fileprovider", photoFile);
-                    takePhotoIntent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCameraUri);
-                    takePhotoIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    camIntent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCameraUri);
+                    camIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    takePhotoIntent = camIntent;
                     extraIntents.add(takePhotoIntent);
                 } catch (IOException ignored) {
                     pendingCameraUri = null;
                 }
+            }
+        }
+
+        if (pendingChooserParams != null && pendingChooserParams.isCaptureEnabled() && takePhotoIntent != null) {
+            try {
+                startActivityForResult(takePhotoIntent, FILE_CHOOSER_REQ);
+                return;
+            } catch (Exception ignored) {
             }
         }
 
@@ -293,6 +336,18 @@ public class MainActivity extends Activity {
         if (requestCode == CAMERA_PERM_REQ) {
             if (filePathCallback != null) {
                 launchFileOrCameraChooser();
+            }
+            return;
+        }
+        if (requestCode == AUDIO_PERM_REQ) {
+            if (pendingWebPermissionRequest != null) {
+                PermissionRequest req = pendingWebPermissionRequest;
+                pendingWebPermissionRequest = null;
+                if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    req.grant(req.getResources());
+                } else {
+                    req.deny();
+                }
             }
             return;
         }

@@ -9,8 +9,8 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <div class="bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden flex flex-col h-[75vh]">
+<div class="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-8">
+    <div class="bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden flex flex-col h-[calc(100dvh-13.5rem)] sm:h-[75vh] min-h-[380px]">
         
         <!-- Chat Header -->
         <div class="p-4 bg-gradient-to-r from-emerald-800 to-brand-primary text-white flex items-center justify-between">
@@ -118,15 +118,15 @@
         </div>
 
         <!-- Input Bar with Speech Recognition -->
-        <div class="p-4 bg-white border-t border-gray-200">
+        <div class="p-3 sm:p-4 bg-white border-t border-gray-200">
             <form id="chat-form" method="POST" class="flex items-center gap-2">
                 {% csrf_token %}
-                <button type="button" id="voice-btn" class="p-3 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-600 transition flex items-center justify-center" title="{% if current_language == 'en' %}Speak via Microphone{% else %}آواز سے بولیں (اردو وائس){% endif %}">
-                    <i class="fa-solid fa-microphone text-lg" id="mic-icon"></i>
+                <button type="button" id="voice-btn" class="p-2.5 sm:p-3 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-600 transition flex items-center justify-center flex-shrink-0" title="{% if current_language == 'en' %}Speak via Microphone{% else %}آواز سے بولیں (اردو وائس){% endif %}">
+                    <i class="fa-solid fa-microphone text-base sm:text-lg" id="mic-icon"></i>
                 </button>
-                <input type="text" name="message" id="chat-input" placeholder="{% if current_language == 'en' %}Ask any gardening question in English or Urdu...{% else %}باغبانی کا کوئی بھی سوال اردو یا انگریزی میں لکھیں...{% endif %}" autocomplete="off" required class="flex-grow px-4 py-3 text-sm rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary focus:border-brand-primary">
-                <button type="submit" class="px-6 py-3 bg-brand-primary hover:bg-brand-dark text-white font-bold text-sm rounded-2xl shadow-md transition flex items-center">
-                    <i class="fa-solid fa-paper-plane mr-1.5 ml-1.5"></i>
+                <input type="text" name="message" id="chat-input" placeholder="{% if current_language == 'en' %}Ask any gardening question...{% else %}باغبانی کا سوال لکھیں...{% endif %}" autocomplete="off" required class="flex-grow min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 text-sm rounded-2xl border border-gray-300 focus:ring-2 focus:ring-brand-primary focus:border-brand-primary">
+                <button type="submit" class="px-3.5 sm:px-6 py-2.5 sm:py-3 bg-brand-primary hover:bg-brand-dark text-white font-bold text-xs sm:text-sm rounded-2xl shadow-md transition flex items-center flex-shrink-0">
+                    <i class="fa-solid fa-paper-plane mr-1 ml-1"></i>
                     <span>{% if current_language == 'en' %}Send{% else %}ارسال{% endif %}</span>
                 </button>
             </form>
