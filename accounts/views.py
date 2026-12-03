@@ -3,6 +3,7 @@ from django.contrib.auth import login, logout, authenticate
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.conf import settings
+from django.core.cache import cache
 from django.http import FileResponse, Http404
 from django.utils.translation import gettext as _
 from .models import User, SellerProfile
@@ -60,21 +61,43 @@ def dashboard(request):
         'recent_orders': recent_orders,
     })
 
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_LOCKOUT_SECONDS = 300
+ALLOWED_PUBLIC_ROLES = ('HOMEOWNER', 'GARDENER', 'SUPERVISOR')
+
+
+def _login_attempt_cache_key(request, username):
+    ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+          or request.META.get('REMOTE_ADDR', 'unknown'))
+    return f"login_fail:{ip}:{(username or '').strip().lower()}"
+
+
 def login_view(request):
-    """Login with quick test account fill buttons for evaluation convenience."""
+    """Login with quick test account fill buttons and 5-attempt brute-force throttling."""
     if request.user.is_authenticated:
         return redirect('dashboard')
 
     if request.method == 'POST':
-        u = request.POST.get('username')
-        p = request.POST.get('password')
+        u = request.POST.get('username', '').strip()
+        p = request.POST.get('password', '')
+        fail_key = _login_attempt_cache_key(request, u)
+        attempts = cache.get(fail_key, 0)
+        if attempts >= LOGIN_MAX_ATTEMPTS:
+            messages.error(
+                request,
+                "متعدد بار غلط پاس ورڈ کی وجہ سے لاگ ان عارضی طور پر محدود کر دیا گیا ہے۔ (Too many failed attempts; throttled)"
+            )
+            return render(request, 'accounts/login.html', status=429)
+
         user = authenticate(request, username=u, password=p)
         if user:
+            cache.delete(fail_key)
             login(request, user)
             messages.success(request, f"خوش آمدید، {user.first_name or user.username}!")
             next_url = request.GET.get('next', 'dashboard')
             return redirect(next_url)
         else:
+            cache.set(fail_key, attempts + 1, LOGIN_LOCKOUT_SECONDS)
             messages.error(request, "غلط صارف نام یا پاس ورڈ درج کیا گیا ہے۔ (Invalid credentials)")
 
     return render(request, 'accounts/login.html')
@@ -89,6 +112,8 @@ def register_view(request):
         email = request.POST.get('email', '')
         password = request.POST.get('password')
         role = request.POST.get('role', 'HOMEOWNER')
+        if role not in ALLOWED_PUBLIC_ROLES:
+            role = 'HOMEOWNER'
         phone = request.POST.get('phone', '')
         city = request.POST.get('city', 'Lahore')
         language = request.POST.get('preferred_language', 'ur')

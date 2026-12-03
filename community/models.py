@@ -133,6 +133,7 @@ class Message(models.Model):
     content = models.TextField()
     image_attachment = models.ImageField(upload_to='chat_images/%Y/%m/', null=True, blank=True)
     is_hidden = models.BooleanField(default=False)
+    is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

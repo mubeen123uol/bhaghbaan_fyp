@@ -33,6 +33,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def receive(self, text_data):
         try:
             data = json.loads(text_data)
+            msg_type = data.get('type', 'message')
+
+            if msg_type == 'typing':
+                await self.channel_layer.group_send(
+                    self.room_group_name,
+                    {
+                        'type': 'typing_indicator',
+                        'sender_id': self.user.id,
+                        'sender_name': self.user.first_name or self.user.username,
+                        'is_typing': bool(data.get('is_typing', True)),
+                    }
+                )
+                return
+
+            if msg_type == 'read_receipt':
+                marked = await self.mark_messages_read(self.user, self.room_id)
+                await self.channel_layer.group_send(
+                    self.room_group_name,
+                    {
+                        'type': 'read_receipt',
+                        'reader_id': self.user.id,
+                        'marked_count': marked,
+                    }
+                )
+                return
+
             content = data.get('message', '').strip()
             if not content:
                 return
@@ -57,12 +83,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def chat_message(self, event):
         await self.send(text_data=json.dumps({
+            'type': 'message',
             'message_id': event['message_id'],
             'content': event['content'],
             'sender_id': event['sender_id'],
             'sender_name': event['sender_name'],
             'created_at': event['created_at'],
         }))
+
+    async def typing_indicator(self, event):
+        await self.send(text_data=json.dumps({
+            'type': 'typing',
+            'sender_id': event['sender_id'],
+            'sender_name': event['sender_name'],
+            'is_typing': event['is_typing'],
+        }))
+
+    async def read_receipt(self, event):
+        await self.send(text_data=json.dumps({
+            'type': 'read_receipt',
+            'reader_id': event['reader_id'],
+            'marked_count': event['marked_count'],
+        }))
+
+    @database_sync_to_async
+    def mark_messages_read(self, user, room_id):
+        return Message.objects.filter(room_id=room_id, is_read=False).exclude(sender=user).update(is_read=True)
 
     @database_sync_to_async
     def check_permissions(self, user, room_id):

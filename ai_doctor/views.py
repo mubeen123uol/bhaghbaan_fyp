@@ -18,6 +18,8 @@ def diagnose_view(request):
             return redirect('diagnose')
 
         lang = request.POST.get('language', 'ur')
+        plant_hint = request.POST.get('plant_hint', '').strip()
+        symptom_hint = request.POST.get('symptom_hint', '').strip()
         city = request.user.city if request.user.is_authenticated else 'Lahore'
 
         try:
@@ -25,7 +27,9 @@ def diagnose_view(request):
                 user=request.user if request.user.is_authenticated else None,
                 image_file=image,
                 language=lang,
-                city=city
+                city=city,
+                plant_hint=plant_hint,
+                symptom_hint=symptom_hint,
             )
             return redirect('diagnosis-result', pk=diag.pk)
         except ValueError as ve:

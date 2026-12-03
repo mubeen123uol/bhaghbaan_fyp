@@ -132,3 +132,46 @@ class CareAndWeatherTests(TestCase):
         self.assertEqual(resp_other_detail.status_code, 404)
         resp_other_toggle = self.client.post(reverse('toggle-task', args=[outdoor_task.id]))
         self.assertEqual(resp_other_toggle.status_code, 404)
+
+    def test_tc11_heat_frost_rules_and_email_reminder_channels(self):
+        from django.core import mail
+        from django.core.management import call_command
+        from django.test import override_settings
+        from notifications.models import Notification
+
+        self.user.email = 'care_user@test.pk'
+        self.user.save()
+
+        today = date.today()
+        t_today = CareTask.objects.create(user_plant=self.user_plant, task_type='WATER', scheduled_date=today, status='PENDING')
+        t_future = CareTask.objects.create(user_plant=self.user_plant, task_type='WATER', scheduled_date=today + timedelta(days=3), status='PENDING')
+
+        # Extreme heat >= 38 C shortens upcoming watering schedule
+        WeatherSnapshot.objects.update_or_create(
+            city='Lahore',
+            defaults={'temperature': 41.0, 'precipitation_mm': 0.0, 'forecast_24h_rain_mm': 0.0, 'weather_condition': 'Heatwave'}
+        )
+        CareCalendarService.apply_weather_rules(self.user)
+        t_today.refresh_from_db()
+        t_future.refresh_from_db()
+        self.assertIn("شدید گرمی", t_today.weather_note)
+        self.assertEqual(t_future.scheduled_date, today + timedelta(days=2))
+
+        # Freezing <= 4 C injects frost protection note
+        WeatherSnapshot.objects.update_or_create(
+            city='Lahore',
+            defaults={'temperature': 2.0, 'precipitation_mm': 0.0, 'forecast_24h_rain_mm': 0.0, 'weather_condition': 'Frost'}
+        )
+        CareCalendarService.apply_weather_rules(self.user)
+        t_today.refresh_from_db()
+        self.assertIn("کورا", t_today.weather_note)
+
+        # TC-11: In-app Notification + Email sent cleanly once without duplicates
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+            mail.outbox.clear()
+            call_command('send_reminders')
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(Notification.objects.filter(recipient=self.user, notification_type='CARE_REMINDER').count(), 1)
+            call_command('send_reminders')
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(Notification.objects.filter(recipient=self.user, notification_type='CARE_REMINDER').count(), 1)

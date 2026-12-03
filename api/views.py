@@ -6,6 +6,8 @@ from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, NotFound
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.views import TokenObtainPairView
 from drf_spectacular.utils import extend_schema, OpenApiResponse, inline_serializer
 
 from accounts.models import User, SellerProfile, DeviceToken
@@ -33,6 +35,12 @@ from .serializers import (
 )
 
 # --- AUTH VIEWS ---
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    """Rate-limited JWT login endpoint (5/minute default per TC-02)."""
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login_attempt'
+
+
 class RegisterAPIView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
@@ -73,14 +81,14 @@ class SellerApplicationAPIView(generics.CreateAPIView):
 
 # --- PLANTS VIEWS ---
 class PlantViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Plant.objects.all().order_by('name_en')
+    queryset = Plant.objects.prefetch_related('diseases__treatments').order_by('name_en')
     serializer_class = PlantSerializer
     search_fields = ['name_en', 'name_ur', 'name_roman', 'scientific_name', 'category']
     filterset_fields = ['category', 'is_indoor_suitable']
 
 
 class DiseaseViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Disease.objects.all().order_by('name_en')
+    queryset = Disease.objects.prefetch_related('treatments').order_by('name_en')
     serializer_class = DiseaseSerializer
     search_fields = ['name_en', 'name_ur', 'name_roman', 'symptoms_en', 'symptoms_ur']
 
@@ -91,6 +99,12 @@ class DiagnosisViewSet(viewsets.ModelViewSet):
     serializer_class = DiagnosisSerializer
     parser_classes = [MultiPartParser, FormParser]
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    throttle_scope = 'ai_diagnosis'
+
+    def get_throttles(self):
+        if self.action == 'create':
+            return [ScopedRateThrottle()]
+        return super().get_throttles()
 
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):
@@ -104,15 +118,16 @@ class DiagnosisViewSet(viewsets.ModelViewSet):
         if not image:
             return Response({'error': 'An image file is required for diagnosis.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # File size check <= 5MB
-        if image.size > 5 * 1024 * 1024:
-            return Response({'error': 'Image size exceeds maximum limit of 5.0 MB.'}, status=status.HTTP_400_BAD_REQUEST)
-
         lang = request.data.get('language', 'ur')
+        plant_hint = (request.data.get('plant_hint') or '').strip()
+        symptom_hint = (request.data.get('symptom_hint') or '').strip()
         city = request.data.get('city', request.user.city if request.user.is_authenticated else 'Lahore')
 
         try:
-            diag = AIDoctorService.diagnose_image(request.user, image, language=lang, city=city)
+            diag = AIDoctorService.diagnose_image(
+                request.user, image, language=lang, city=city,
+                plant_hint=plant_hint, symptom_hint=symptom_hint,
+            )
             serializer = self.get_serializer(diag)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         except ValueError as ve:
@@ -130,6 +145,8 @@ class DiagnosisViewSet(viewsets.ModelViewSet):
 
 class ChatbotMessageAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'ai_diagnosis'
 
     @extend_schema(
         request=inline_serializer('ChatbotRequest', fields={'message': serializers.CharField(), 'session_id': serializers.IntegerField(required=False)}),
@@ -153,6 +170,29 @@ class ChatbotMessageAPIView(APIView):
             'session_id': session.id,
             'reply': bot_reply,
         })
+
+
+class ChatbotSessionListAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(responses={200: inline_serializer('ChatbotSessionListResponse', fields={
+        'id': serializers.IntegerField(),
+        'session_title': serializers.CharField(),
+        'created_at': serializers.DateTimeField(),
+        'messages': ChatMessageAISerializer(many=True),
+    }, many=True)})
+    def get(self, request):
+        sessions = ChatSession.objects.filter(user=request.user).prefetch_related('messages').order_by('-created_at')
+        payload = [
+            {
+                'id': s.id,
+                'session_title': s.session_title,
+                'created_at': s.created_at,
+                'messages': ChatMessageAISerializer(s.messages.all(), many=True).data,
+            }
+            for s in sessions
+        ]
+        return Response(payload)
 
 
 # --- CARE & WEATHER VIEWS ---
@@ -179,6 +219,12 @@ class UserPlantViewSet(viewsets.ModelViewSet):
             return Response({'error': 'Photo file required'}, status=status.HTTP_400_BAD_REQUEST)
         p = PlantPhoto.objects.create(user_plant=user_plant, photo=photo, note=note)
         return Response(PlantPhotoSerializer(p).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get'], url_path='care-plan')
+    def care_plan(self, request, pk=None):
+        user_plant = self.get_object()
+        tasks = CareTask.objects.filter(user_plant=user_plant).order_by('scheduled_date')
+        return Response(CareTaskSerializer(tasks, many=True).data)
 
 
 class CareTaskViewSet(viewsets.ModelViewSet):
@@ -244,6 +290,36 @@ class GardenViewSet(viewsets.ModelViewSet):
         gm, _ = GardenMember.objects.update_or_create(garden=garden, user=target_user, defaults={'role': role})
         return Response({'message': f"User {target_user.username} added as {role}"})
 
+    @action(detail=True, methods=['get', 'post'])
+    def tasks(self, request, pk=None):
+        garden = self.get_object()
+        if request.method == 'GET':
+            qs = Task.objects.filter(garden=garden)
+            return Response(TaskSerializer(qs, many=True).data)
+        user = request.user
+        is_sup = garden.members.filter(user=user, role='SUPERVISOR').exists()
+        if garden.owner != user and not is_sup and not user.is_superuser:
+            raise PermissionDenied("You do not have permission to create tasks in this garden.")
+        data = request.data.copy()
+        data['garden'] = garden.id
+        serializer = TaskSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(created_by=user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'])
+    def expenses(self, request, pk=None):
+        garden = self.get_object()
+        if request.method == 'GET':
+            qs = Expense.objects.filter(garden=garden)
+            return Response(ExpenseSerializer(qs, many=True).data)
+        data = request.data.copy()
+        data['garden'] = garden.id
+        serializer = ExpenseSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(garden=garden, recorded_by=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
 
 class TaskViewSet(viewsets.ModelViewSet):
     queryset = Task.objects.all()
@@ -285,6 +361,17 @@ class TaskViewSet(viewsets.ModelViewSet):
         try:
             updated_task = GardenService.transition_task_state(task, new_state, request.user, notes, photo)
             return Response(TaskSerializer(updated_task).data)
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def report(self, request, pk=None):
+        task = self.get_object()
+        notes = request.data.get('notes', '')
+        photo = request.FILES.get('photo_proof') or request.FILES.get('photo')
+        try:
+            updated_task = GardenService.transition_task_state(task, 'SUBMITTED', request.user, notes, photo)
+            return Response(TaskSerializer(updated_task).data, status=status.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -340,7 +427,7 @@ class NearbyProfessionalsAPIView(APIView):
 
 # --- MARKETPLACE VIEWS ---
 class ProductViewSet(viewsets.ModelViewSet):
-    queryset = Product.objects.filter(status='APPROVED', stock_quantity__gt=0).order_by('-created_at')
+    queryset = Product.objects.filter(status='APPROVED', stock_quantity__gt=0).select_related('seller', 'seller__user').prefetch_related('gallery_images').order_by('-created_at')
     serializer_class = ProductSerializer
     search_fields = ['title', 'description', 'category']
     filterset_fields = ['category']
@@ -395,7 +482,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
 # --- COMMUNITY VIEWS ---
 class GroupViewSet(viewsets.ModelViewSet):
-    queryset = Group.objects.all().order_by('-created_at')
+    queryset = Group.objects.select_related('creator').order_by('-created_at')
     serializer_class = GroupSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 

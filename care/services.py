@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from django.utils import timezone
 from django.conf import settings
 from .models import UserPlant, CareTask, WeatherSnapshot
-from notifications.models import Notification
+from notifications.services import dispatch_notification_channels
 
 logger = logging.getLogger(__name__)
 
@@ -158,17 +158,36 @@ class CareCalendarService:
 
         adjustments = []
         for task in outdoor_tasks:
+            changed = False
             if weather.forecast_24h_rain_mm >= 5.0 and task.task_type == 'WATER':
                 task.status = 'POSTPONED'
                 task.scheduled_date = today + timedelta(days=1)
                 task.weather_note = f"بارش کی پیشگوئی ({weather.forecast_24h_rain_mm:.1f}mm) کی وجہ سے پانی دینا مؤخر کر دیا گیا ہے۔"
-                task.save()
+                changed = True
                 adjustments.append(f"{task.user_plant.nickname}: Watering postponed for rain")
             elif weather.temperature >= 38.0 and task.task_type == 'WATER':
-                task.weather_note = "شدید گرمی: براہ کرم صبح جلدی یا غروب آفتاب کے بعد پانی دیں۔"
-                task.save()
-            elif weather.temperature <= 4.0:
-                task.weather_note = "سردی اور کورا: رات کو نازک پودوں کو ڈھانپ کر رکھیں۔"
+                task.weather_note = "شدید گرمی: براہ کرم صبح جلدی یا غروب آفتاب کے بعد پانی دیں (وقفہ کم کر دیا گیا)۔"
+                changed = True
+                # Shorten upcoming watering interval for sensitive outdoor plants in extreme heat
+                next_water = CareTask.objects.filter(
+                    user_plant=task.user_plant,
+                    task_type='WATER',
+                    status='PENDING',
+                    scheduled_date__gt=today + timedelta(days=1),
+                ).order_by('scheduled_date').first()
+                if next_water and next_water.scheduled_date > today + timedelta(days=1):
+                    next_water.scheduled_date = next_water.scheduled_date - timedelta(days=1)
+                    next_water.weather_note = "شدید گرمی کی وجہ سے پانی کا وقفہ 1 دن کم کر دیا گیا ہے۔"
+                    next_water.save()
+                adjustments.append(f"{task.user_plant.nickname}: Heat wave interval shortened")
+
+            if weather.temperature <= 4.0:
+                frost_note = "سردی اور کورا: رات کو نازک پودوں کو ڈھانپ کر رکھیں۔"
+                task.weather_note = f"{task.weather_note} | {frost_note}".strip(' |') if task.weather_note else frost_note
+                changed = True
+                adjustments.append(f"{task.user_plant.nickname}: Frost protection reminder added")
+
+            if changed:
                 task.save()
 
         return adjustments
@@ -194,12 +213,12 @@ class CareCalendarService:
             if task.weather_note:
                 body += f" ({task.weather_note})"
 
-            Notification.objects.create(
+            dispatch_notification_channels(
                 recipient=user,
                 notification_type='CARE_REMINDER',
                 title=title,
                 body=body,
-                target_url=f"/care/plants/{task.user_plant.id}/"
+                target_url=f"/care/plants/{task.user_plant.id}/",
             )
             task.reminder_sent = True
             task.save()

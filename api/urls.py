@@ -26,16 +26,20 @@ urlpatterns = [
     path('schema/swagger-ui/', SpectacularSwaggerView.as_view(url_name='api:schema'), name='swagger-ui'),
     path('schema/redoc/', SpectacularRedocView.as_view(url_name='api:schema'), name='redoc'),
 
-    # JWT Authentication Endpoints
+    # JWT Authentication Endpoints (throttled login + report aliases /me/)
     path('auth/register/', views.RegisterAPIView.as_view(), name='auth-register'),
-    path('auth/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('auth/token/', views.ThrottledTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/profile/', views.UserProfileAPIView.as_view(), name='auth-profile'),
+    path('me/', views.UserProfileAPIView.as_view(), name='me-profile'),
     path('auth/device-token/', views.DeviceTokenAPIView.as_view(), name='auth-device-token'),
+    path('me/devices/', views.DeviceTokenAPIView.as_view(), name='me-devices'),
     path('auth/seller-apply/', views.SellerApplicationAPIView.as_view(), name='auth-seller-apply'),
 
     # AI Chatbot & Services
     path('chatbot/message/', views.ChatbotMessageAPIView.as_view(), name='chatbot-message'),
+    path('chatbot/messages/', views.ChatbotMessageAPIView.as_view(), name='chatbot-messages'),
+    path('chatbot/sessions/', views.ChatbotSessionListAPIView.as_view(), name='chatbot-sessions'),
     path('care/weather/', views.LiveWeatherAPIView.as_view(), name='live-weather'),
     path('professionals/nearby/', views.NearbyProfessionalsAPIView.as_view(), name='nearby-professionals'),
     path('groups/nearby/', views.NearbyGroupsAPIView.as_view(), name='nearby-groups'),

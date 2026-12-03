@@ -1,17 +1,28 @@
+import io
 import json
 import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from PIL import Image
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from baghbaan.storage import bootstrap_storage, resolve_storage_paths
-from .models import ChatSession
+from .models import AISetting, ChatSession, Diagnosis
 from .services import AIDoctorService
+
+
+def _make_valid_image_bytes(fmt='JPEG', color=(34, 139, 34), size=(16, 16), pad_to_bytes=0):
+    buf = io.BytesIO()
+    Image.new('RGB', size, color=color).save(buf, format=fmt)
+    data = buf.getvalue()
+    if pad_to_bytes and len(data) < pad_to_bytes:
+        data = data + (b'\x00' * (pad_to_bytes - len(data)))
+    return data
 
 User = get_user_model()
 
@@ -74,8 +85,9 @@ class GeminiIntegrationTests(TestCase):
         self._media_override.disable()
         self._media_tmp.cleanup()
 
-    def _sample_image(self, content=b'fake-jpeg-bytes'):
-        return SimpleUploadedFile('leaf.jpg', content, content_type='image/jpeg')
+    def _sample_image(self, color=(34, 139, 34), name='leaf.jpg', fmt='JPEG', pad_to_bytes=0):
+        content_type = 'image/png' if fmt == 'PNG' else 'image/jpeg'
+        return SimpleUploadedFile(name, _make_valid_image_bytes(fmt=fmt, color=color, pad_to_bytes=pad_to_bytes), content_type=content_type)
 
     def test_diagnose_image_uses_live_gemini_when_key_configured(self):
         payload = {
@@ -111,7 +123,7 @@ class GeminiIntegrationTests(TestCase):
         with patch.dict(os.environ, {'GEMINI_API_KEY': 'test-live-key'}):
             with patch('google.genai.Client', return_value=mock_client):
                 with self.assertRaises(ValueError):
-                    AIDoctorService.diagnose_image(self.user, self._sample_image(b'not-a-plant'))
+                    AIDoctorService.diagnose_image(self.user, self._sample_image(color=(10, 20, 30)))
 
     def test_diagnose_image_retries_fallback_model_on_404(self):
         class ModelNotFoundError(Exception):
@@ -136,7 +148,7 @@ class GeminiIntegrationTests(TestCase):
 
         with patch.dict(os.environ, {'GEMINI_API_KEY': 'test-live-key', 'GEMINI_MODEL': 'custom-missing'}):
             with patch('google.genai.Client', return_value=mock_client):
-                diag = AIDoctorService.diagnose_image(self.user, self._sample_image(b'mint-leaf'))
+                diag = AIDoctorService.diagnose_image(self.user, self._sample_image(color=(40, 120, 60)))
 
         self.assertEqual(diag.provider_used, 'GEMINI_VISION')
         self.assertEqual(mock_client.models.generate_content.call_count, 2)
@@ -164,7 +176,7 @@ class GeminiIntegrationTests(TestCase):
 
         with patch.dict(os.environ, {'GEMINI_API_KEY': 'test-live-key', 'GEMINI_MODEL': 'gemini-3.8-flash'}):
             with patch('google.genai.Client', return_value=mock_client):
-                diag = AIDoctorService.diagnose_image(self.user, self._sample_image(b'tomato-leaf'))
+                diag = AIDoctorService.diagnose_image(self.user, self._sample_image(color=(180, 40, 40)))
 
         self.assertEqual(diag.provider_used, 'GEMINI_VISION')
         self.assertEqual(mock_client.models.generate_content.call_count, 2)
@@ -188,6 +200,75 @@ class GeminiIntegrationTests(TestCase):
                 fallback_reply = AIDoctorService.ask_chatbot(self.user, session.id, 'Rose care tips')
 
         self.assertIn('Rose', fallback_reply)
+
+    def test_tc06_upload_validation_boundaries_double_extension_and_random_name(self):
+        # 4.9 MB & exact 5.0 MB accepted; 5.1 MB rejected
+        f_49 = self._sample_image(color=(1, 2, 3), name='leaf49.jpg', pad_to_bytes=4_900_000)
+        f_50 = self._sample_image(color=(4, 5, 6), name='leaf50.png', fmt='PNG', pad_to_bytes=5 * 1024 * 1024)
+        f_51 = self._sample_image(color=(7, 8, 9), name='leaf51.jpg', pad_to_bytes=5 * 1024 * 1024 + 1024)
+
+        norm_49 = AIDoctorService.validate_and_normalize_image(f_49)
+        self.assertNotEqual(norm_49.name, 'leaf49.jpg')
+        self.assertTrue(norm_49.name.endswith('.jpg'))
+        norm_50 = AIDoctorService.validate_and_normalize_image(f_50)
+        self.assertTrue(norm_50.name.endswith('.png'))
+
+        with self.assertRaises(ValueError):
+            AIDoctorService.validate_and_normalize_image(f_51)
+
+        # Double extension & corrupt payload rejected
+        double_ext = self._sample_image(name='evil.php.jpg')
+        with self.assertRaises(ValueError):
+            AIDoctorService.validate_and_normalize_image(double_ext)
+        corrupt = SimpleUploadedFile('bad.jpg', b'not-actually-an-image', content_type='image/jpeg')
+        with self.assertRaises(ValueError):
+            AIDoctorService.validate_and_normalize_image(corrupt)
+
+    def test_tc07_plantid_combined_and_failure_fallback_and_daily_quota(self):
+        payload = {
+            'is_plant': True,
+            'species_en': 'Rose',
+            'species_ur': 'گلاب',
+            'scientific_name': 'Rosa',
+            'disease_en': 'Black Spot',
+            'disease_ur': 'کالا دھبہ',
+            'confidence': 84.0,
+            'advice_ur': 'نیم کا تیل استعمال کریں۔',
+            'advice_roman': 'Neem oil spray karein.',
+            'advice_en': 'Use neem oil.',
+        }
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = SimpleNamespace(text=json.dumps(payload))
+
+        # 1. Both Plant.id and Gemini active -> PLANT_ID+GEMINI
+        pid_resp = MagicMock()
+        pid_resp.status_code = 200
+        pid_resp.json.return_value = {
+            'result': {
+                'is_plant': {'binary': True, 'probability': 0.96},
+                'classification': {'suggestions': [{'name': 'Rosa chinensis', 'probability': 0.90}]},
+                'health_assessment': {'diseases': [{'name': 'Black spot', 'probability': 0.86}]},
+            }
+        }
+        with patch.dict(os.environ, {'GEMINI_API_KEY': 'g-key', 'PLANT_ID_API_KEY': 'p-key'}):
+            with patch('google.genai.Client', return_value=mock_client):
+                with patch('ai_doctor.services.requests.post', return_value=pid_resp):
+                    diag = AIDoctorService.diagnose_image(self.user, self._sample_image(color=(11, 22, 33)))
+        self.assertEqual(diag.provider_used, 'PLANT_ID+GEMINI')
+
+        # 2. Plant.id configured but fails -> GEMINI_ONLY_FALLBACK with lower-confidence notice (TC-07)
+        with patch.dict(os.environ, {'GEMINI_API_KEY': 'g-key', 'PLANT_ID_API_KEY': 'p-key'}):
+            with patch('google.genai.Client', return_value=mock_client):
+                with patch('ai_doctor.services.requests.post', side_effect=RuntimeError('Plant.id 503')):
+                    diag_pid_fail = AIDoctorService.diagnose_image(self.user, self._sample_image(color=(44, 55, 66)))
+        self.assertEqual(diag_pid_fail.provider_used, 'GEMINI_ONLY_FALLBACK')
+        self.assertIn('lower-confidence', diag_pid_fail.advice_en)
+
+        # 3. Daily quota limit reached -> routes to OFFLINE_KNOWLEDGE_BASE (FR-X2 / TC-08)
+        AISetting.objects.create(daily_quota_limit=2, confidence_threshold=60.0, provider_priority='PLANT_ID_THEN_GEMINI', is_active=True)
+        with patch.dict(os.environ, {'GEMINI_API_KEY': 'g-key', 'PLANT_ID_API_KEY': 'p-key'}):
+            diag_quota = AIDoctorService.diagnose_image(self.user, self._sample_image(color=(77, 88, 99)))
+        self.assertEqual(diag_quota.provider_used, 'OFFLINE_KNOWLEDGE_BASE')
 
 
 class AIDoctorWebViewsAndChatbotTests(TestCase):
@@ -225,17 +306,18 @@ class AIDoctorWebViewsAndChatbotTests(TestCase):
         self.assertRedirects(resp_no_img, reverse('diagnose'))
 
         # Valid image with offline knowledge base fallback (empty API key)
-        img1 = SimpleUploadedFile('leaf1.jpg', b'\xff\xd8\xff\xe0leaf-content-123', content_type='image/jpeg')
+        valid_bytes = _make_valid_image_bytes(fmt='JPEG', color=(50, 160, 50))
+        img1 = SimpleUploadedFile('leaf1.jpg', valid_bytes, content_type='image/jpeg')
         with patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
             with override_settings(GEMINI_API_KEY=''):
-                resp_post = self.client.post(reverse('diagnose'), {'image': img1, 'language': 'ur'})
+                resp_post = self.client.post(reverse('diagnose'), {'image': img1, 'language': 'ur', 'plant_hint': 'Rose'})
         self.assertEqual(resp_post.status_code, 302)
         diag = Diagnosis.objects.latest('id')
         self.assertRedirects(resp_post, reverse('diagnosis-result', args=[diag.id]))
         self.assertEqual(diag.provider_used, 'OFFLINE_KNOWLEDGE_BASE')
 
         # Identical image hits 24-hr image_hash cache
-        img_dup = SimpleUploadedFile('leaf1_copy.jpg', b'\xff\xd8\xff\xe0leaf-content-123', content_type='image/jpeg')
+        img_dup = SimpleUploadedFile('leaf1_copy.jpg', valid_bytes, content_type='image/jpeg')
         with patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
             with override_settings(GEMINI_API_KEY=''):
                 resp_dup = self.client.post(reverse('diagnose'), {'image': img_dup, 'language': 'en'})

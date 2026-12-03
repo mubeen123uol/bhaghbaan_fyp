@@ -146,3 +146,43 @@ class ChatWebSocketTests(TransactionTestCase):
 
         await comm_owner.disconnect()
         await comm_mali.disconnect()
+
+    async def test_websocket_jwt_auth_typing_and_read_receipts(self):
+        from channels.routing import URLRouter
+        from django.urls import re_path
+        from rest_framework_simplejwt.tokens import AccessToken
+        from baghbaan.asgi import JWTAuthMiddleware
+
+        owner = await sync_to_async(User.objects.create_user)(username='jwt_ws_owner', password='password123', role='HOMEOWNER')
+        mali = await sync_to_async(User.objects.create_user)(username='jwt_ws_mali', password='password123', role='GARDENER')
+        room = await sync_to_async(ChatRoom.objects.create)(
+            room_type='DIRECT', participant_one=owner, participant_two=mali, name='JWT WS Room'
+        )
+        mali_token = str(AccessToken.for_user(mali))
+        ws_app = JWTAuthMiddleware(URLRouter([re_path(r'ws/chat/(?P<room_id>\d+)/$', ChatConsumer.as_asgi())]))
+
+        comm_mali = WebsocketCommunicator(ws_app, f'/ws/chat/{room.id}/?token={mali_token}')
+        comm_owner = WebsocketCommunicator(ws_app, f'/ws/chat/{room.id}/?token={str(AccessToken.for_user(owner))}')
+        c1, _ = await comm_mali.connect()
+        c2, _ = await comm_owner.connect()
+        self.assertTrue(c1)
+        self.assertTrue(c2)
+
+        # Message + typing indicator + read receipt
+        await comm_owner.send_json_to({'type': 'typing', 'is_typing': True})
+        typ_evt = await comm_mali.receive_json_from()
+        self.assertEqual(typ_evt['type'], 'typing')
+        self.assertTrue(typ_evt['is_typing'])
+        _ = await comm_owner.receive_json_from()
+
+        await comm_owner.send_json_to({'message': 'JWT Hello Mali'})
+        _ = await comm_owner.receive_json_from()
+        _ = await comm_mali.receive_json_from()
+
+        await comm_mali.send_json_to({'type': 'read_receipt'})
+        rcpt = await comm_owner.receive_json_from()
+        self.assertEqual(rcpt['type'], 'read_receipt')
+        self.assertEqual(rcpt['marked_count'], 1)
+
+        await comm_owner.disconnect()
+        await comm_mali.disconnect()

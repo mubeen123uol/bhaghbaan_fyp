@@ -8,6 +8,9 @@
         if ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true) {
             document.documentElement.classList.add('app-view');
         }
+        if (localStorage.getItem('baghbaan_theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+        }
     </script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
 
@@ -15,6 +18,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
@@ -138,6 +142,38 @@
         #app-bottom-dock {
             display: none;
         }
+        /* Global Dark Mode overrides (Section 2.3 / 3.9) */
+        html.dark body {
+            background-color: #0f172a;
+            color: #e2e8f0;
+        }
+        html.dark nav,
+        html.dark .bg-white {
+            background-color: #1e293b !important;
+            color: #f1f5f9;
+        }
+        html.dark .bg-gray-50 {
+            background-color: #0f172a !important;
+        }
+        html.dark .border-gray-200,
+        html.dark .border-gray-100 {
+            border-color: #334155 !important;
+        }
+        html.dark .text-gray-900,
+        html.dark .text-gray-800 {
+            color: #f8fafc !important;
+        }
+        html.dark .text-gray-700,
+        html.dark .text-gray-600 {
+            color: #cbd5e1 !important;
+        }
+        html.dark input,
+        html.dark select,
+        html.dark textarea {
+            background-color: #0f172a;
+            color: #f8fafc;
+            border-color: #475569;
+        }
         html.app-view #app-bottom-dock {
             display: block;
         }
@@ -209,13 +245,16 @@
                 {% endif %}
             </span>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <div class="flex items-center gap-1.5 text-xs font-semibold">
                 <i class="fa-solid fa-language text-brand-light"></i>
                 <a href="{% url 'set-language' 'ur' %}" class="hover:underline {% if current_language == 'ur' %}font-bold text-white bg-emerald-800/80 px-2 py-0.5 rounded-md{% endif %}">اردو</a>
                 <span class="text-emerald-500">|</span>
                 <a href="{% url 'set-language' 'en' %}" class="hover:underline {% if current_language == 'en' %}font-bold text-white bg-emerald-800/80 px-2 py-0.5 rounded-md{% endif %}">English</a>
             </div>
+            <button id="theme-toggle-btn" type="button" class="px-2 py-0.5 rounded-md bg-emerald-800/60 hover:bg-emerald-700 text-emerald-100 text-xs transition flex items-center gap-1" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
+                <i class="fa-solid fa-moon" id="theme-toggle-icon"></i>
+            </button>
             {% if user.is_authenticated %}
                 <span class="text-emerald-300 text-xs hidden sm:inline">| {{ user.get_role_display }} ({{ user.city }})</span>
             {% endif %}
@@ -595,6 +634,25 @@
                 }
             });
         }
+
+        // Dark Mode Toggle
+        (function() {
+            const btn = document.getElementById('theme-toggle-btn');
+            const icon = document.getElementById('theme-toggle-icon');
+            function syncIcon() {
+                if (!icon) return;
+                const isDark = document.documentElement.classList.contains('dark');
+                icon.className = isDark ? 'fa-solid fa-sun text-amber-300' : 'fa-solid fa-moon';
+            }
+            syncIcon();
+            if (btn) {
+                btn.addEventListener('click', function() {
+                    const isDark = document.documentElement.classList.toggle('dark');
+                    localStorage.setItem('baghbaan_theme', isDark ? 'dark' : 'light');
+                    syncIcon();
+                });
+            }
+        })();
     </script>
     {% block extra_scripts %}{% endblock %}
 </body>

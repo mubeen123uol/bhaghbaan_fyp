@@ -153,3 +153,28 @@ class MarketplaceTests(TestCase):
         self.product.refresh_from_db()
         self.assertEqual(order.status, 'CANCELLED')
         self.assertEqual(self.product.stock_quantity, 10)
+
+    def test_fr_k5_admin_commission_ledger_csv_export(self):
+        from marketplace.models import CommissionLedger
+        admin_user = User.objects.create_superuser('mkt_admin', 'mktadmin@test.pk', 'admin123')
+        order = MarketplaceService.create_cod_order(
+            buyer=self.buyer,
+            shipping_address='Gulberg',
+            shipping_city='Lahore',
+            contact_phone='0300',
+            cart_items=[{'product_id': self.product.id, 'quantity': 2}],
+        )
+        ledger = CommissionLedger.objects.get(order=order)
+
+        self.client.force_login(admin_user)
+        changelist_resp = self.client.get('/admin/marketplace/commissionledger/')
+        self.assertEqual(changelist_resp.status_code, 200)
+        self.assertContains(changelist_resp, "Total Platform Commission")
+
+        csv_resp = self.client.post('/admin/marketplace/commissionledger/', {
+            'action': 'export_commission_report',
+            '_selected_action': [str(ledger.id)],
+        })
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn('text/csv', csv_resp['Content-Type'])
+        self.assertIn(str(ledger.commission_amount), csv_resp.content.decode('utf-8'))

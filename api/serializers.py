@@ -16,22 +16,26 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ('id', 'username', 'email', 'first_name', 'last_name', 'role', 'phone', 
                   'city', 'latitude', 'longitude', 'preferred_language', 'bio', 
                   'is_verified_professional', 'years_of_experience', 'hourly_rate', 'created_at')
-        read_only_fields = ('id', 'created_at', 'is_verified_professional')
+        read_only_fields = ('id', 'role', 'created_at', 'is_verified_professional')
 
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True)
+    role = serializers.ChoiceField(choices=['HOMEOWNER', 'GARDENER', 'SUPERVISOR'], default='HOMEOWNER', required=False)
 
     class Meta:
         model = User
         fields = ('username', 'email', 'password', 'role', 'phone', 'city', 'latitude', 'longitude', 'preferred_language')
 
     def create(self, validated_data):
+        role = validated_data.get('role', 'HOMEOWNER')
+        if role not in ('HOMEOWNER', 'GARDENER', 'SUPERVISOR'):
+            role = 'HOMEOWNER'
         user = User.objects.create_user(
             username=validated_data['username'],
             email=validated_data.get('email', ''),
             password=validated_data['password'],
-            role=validated_data.get('role', 'HOMEOWNER'),
+            role=role,
             phone=validated_data.get('phone'),
             city=validated_data.get('city', 'Lahore'),
             latitude=validated_data.get('latitude'),

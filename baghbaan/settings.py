@@ -11,8 +11,16 @@ load_dotenv(BASE_DIR / '.env')
 
 SQLITE_DB_PATH, RESOLVED_MEDIA_ROOT = resolve_storage_paths(BASE_DIR)
 
-SECRET_KEY = os.getenv('SECRET_KEY', 'baghbaan-ai-secure-django-secret-key-2026-fyp')
+SECRET_KEY = os.getenv('SECRET_KEY', 'baghbaan-ai-urdu-smart-garden-pakistan-2026-fyp-super-secret-key-v2!')
 DEBUG = os.getenv('DEBUG', 'True').strip().lower() in ('true', '1', 'yes')
+
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').strip().lower() in ('true', '1', 'yes')
 
 _allowed_hosts = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '*').split(',') if h.strip()]
 for _host_env in ('RENDER_EXTERNAL_HOSTNAME', 'RAILWAY_PUBLIC_DOMAIN', 'KOYEB_PUBLIC_DOMAIN'):
@@ -190,11 +198,21 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/day',
-        'user': '1000/day',
+        'anon': '1000/hour',
+        'user': '5000/day',
         'ai_diagnosis': '30/hour',
+        'login_attempt': '5/minute',
     }
 }
+
+# Email & Notification Delivery (SMTP in production, console/locmem locally)
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'localhost')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').strip().lower() in ('true', '1', 'yes')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'Baghbaan AI <noreply@baghbaan.pk>')
 
 # SimpleJWT Settings
 SIMPLE_JWT = {

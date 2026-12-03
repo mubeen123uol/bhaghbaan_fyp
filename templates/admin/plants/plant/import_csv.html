@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="module" style="max-width: 680px; padding: 20px;">
+    <h1>Bulk Import Plants from CSV</h1>
+    <p>Upload a UTF-8 CSV containing at minimum columns: <code>name_en,name_ur,scientific_name</code>. Optional columns: <code>name_roman,category,watering_interval_days,fertilizer_interval_days,pruning_season,sunlight_requirement,is_indoor_suitable,climate_notes_pakistan,description_en,description_ur</code>.</p>
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div style="margin: 16px 0;">
+            <label for="id_csv_file"><strong>CSV File:</strong></label><br>
+            <input type="file" id="id_csv_file" name="csv_file" accept=".csv,text/csv" required>
+        </div>
+        <button type="submit" class="default">Upload & Import CSV</button>
+        <a href="../" class="button" style="margin-left: 8px;">Cancel</a>
+    </form>
+</div>
+{% endblock %}

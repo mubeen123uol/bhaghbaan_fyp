@@ -234,6 +234,43 @@ class AuthRolesAndAdminPortalTests(TestCase):
         sp.refresh_from_db()
         self.assertEqual(sp.verification_status, 'VERIFIED')
 
+    def test_tc02_web_login_throttle_registration_role_guard_and_admin_suspend(self):
+        from django.core.cache import cache
+        from django.urls import reverse
+        from accounts.models import User
+
+        # 1. Public web registration clamps forbidden ADMIN role to HOMEOWNER
+        self.client.logout()
+        self.client.post(reverse('register'), {
+            'username': 'web_role_test',
+            'email': 'role@test.pk',
+            'password': 'password123',
+            'role': 'ADMIN',
+            'city': 'Lahore',
+            'preferred_language': 'ur',
+        })
+        u = User.objects.get(username='web_role_test')
+        self.assertEqual(u.role, 'HOMEOWNER')
+        self.client.logout()
+
+        # 2. Brute-force 5-attempt web login throttle (TC-02)
+        cache.clear()
+        for _ in range(5):
+            r_fail = self.client.post(reverse('login'), {'username': 'web_role_test', 'password': 'wrong'})
+            self.assertEqual(r_fail.status_code, 200)
+        r_lock = self.client.post(reverse('login'), {'username': 'web_role_test', 'password': 'wrong'})
+        self.assertEqual(r_lock.status_code, 429)
+        cache.clear()
+
+        # 3. Admin suspend_users disables user (FR-M3)
+        self.client.login(username='t_admin', password='admin123')
+        self.client.post('/admin/accounts/user/', {
+            'action': 'suspend_users',
+            '_selected_action': [str(u.id)],
+        })
+        u.refresh_from_db()
+        self.assertFalse(u.is_active)
+
 
 class SeedCommandEndToEndTests(TestCase):
     def test_seed_db_populates_all_roles_plants_linked_diseases_and_products(self):

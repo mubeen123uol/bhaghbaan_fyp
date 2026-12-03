@@ -1,4 +1,7 @@
-from django.contrib import admin
+import csv
+from django.contrib import admin, messages
+from django.db.models import Sum
+from django.http import HttpResponse
 from .models import Product, ProductImage, Order, OrderItem, CommissionSetting, CommissionLedger
 
 class ProductImageInline(admin.TabularInline):
@@ -39,3 +42,31 @@ class CommissionSettingAdmin(admin.ModelAdmin):
 @admin.register(CommissionLedger)
 class CommissionLedgerAdmin(admin.ModelAdmin):
     list_display = ('order', 'rate_applied', 'commission_amount', 'recorded_at')
+    list_filter = ('rate_applied', 'recorded_at')
+    actions = ['export_commission_report']
+
+    def export_commission_report(self, request, queryset):
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = 'attachment; filename="baghbaan_commission_report.csv"'
+        writer = csv.writer(response)
+        writer.writerow(['Order ID', 'Buyer', 'City', 'Order Status', 'Order Subtotal (Rs)', 'Rate (%)', 'Commission (Rs)', 'Recorded At'])
+        for entry in queryset.select_related('order', 'order__buyer'):
+            writer.writerow([
+                entry.order.id,
+                entry.order.buyer.username,
+                entry.order.shipping_city,
+                entry.order.status,
+                entry.order.subtotal,
+                entry.rate_applied,
+                entry.commission_amount,
+                entry.recorded_at.isoformat(),
+            ])
+        return response
+    export_commission_report.short_description = "Export selected entries as CSV Commission Report"
+
+    def changelist_view(self, request, extra_context=None):
+        agg = CommissionLedger.objects.aggregate(total=Sum('commission_amount'))
+        total_comm = agg['total'] or 0
+        extra_context = extra_context or {}
+        extra_context['title'] = f"Commission Report Ledger (Total Platform Commission: Rs {total_comm})"
+        return super().changelist_view(request, extra_context=extra_context)

@@ -1,16 +1,101 @@
-import os
-import re
+import base64
 import hashlib
 import json
 import logging
+import os
+import re
+import uuid
+from pathlib import Path
 from django.conf import settings
+from django.db import models
 from django.utils import timezone
+import requests
 from .models import Diagnosis, AISetting, ChatMessageAI, ChatSession
 from plants.models import Plant, Disease, Treatment
 
 logger = logging.getLogger(__name__)
 
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png'}
+
+
 class AIDoctorService:
+    @staticmethod
+    def validate_and_normalize_image(image_file):
+        """
+        Enforce strict JPEG/PNG upload validation (<= 5 MB, no double extensions,
+        real image header verification via Pillow) and randomize the stored filename.
+        """
+        from PIL import Image
+
+        if not image_file:
+            raise ValueError("Please upload a plant photo. / براہ کرم پودے کی تصویر اپلوڈ کریں۔")
+
+        if getattr(image_file, 'size', 0) > MAX_IMAGE_BYTES:
+            raise ValueError("Image size must not exceed 5.0 MB. / تصویر کا سائز 5 ایم بی سے کم ہونا چاہیے۔")
+
+        raw_name = Path(getattr(image_file, 'name', '') or 'leaf.jpg').name
+        suffixes = [s.lower() for s in Path(raw_name).suffixes]
+        if len(suffixes) > 1 or not suffixes or suffixes[-1] not in ALLOWED_IMAGE_EXTENSIONS:
+            raise ValueError("Only single-extension JPEG or PNG images are allowed. / صرف JPEG یا PNG تصویر اپلوڈ کریں۔")
+
+        try:
+            image_file.seek(0)
+            with Image.open(image_file) as img:
+                img.verify()
+                img_format = (img.format or '').upper()
+        except Exception:
+            raise ValueError("Uploaded file is not a valid JPEG or PNG image. / اپلوڈ کردہ فائل درست تصویر نہیں ہے۔")
+        finally:
+            image_file.seek(0)
+
+        if img_format not in ('JPEG', 'PNG'):
+            raise ValueError("Unsupported image format. Please upload JPEG or PNG. / صرف JPEG یا PNG تصویر قابل قبول ہے۔")
+
+        normalized_ext = 'png' if img_format == 'PNG' else 'jpg'
+        image_file.name = f"{uuid.uuid4().hex}.{normalized_ext}"
+        return image_file
+
+    @staticmethod
+    def _get_plant_id_api_key():
+        api_key = (os.getenv('PLANT_ID_API_KEY', '') or getattr(settings, 'PLANT_ID_API_KEY', '') or '').strip()
+        if not api_key or api_key == 'your_plant_id_api_key_here':
+            return ''
+        return api_key
+
+    @classmethod
+    def _query_plant_id(cls, api_key, image_bytes):
+        """Call Plant.id v3 Identification + Health Assessment API cleanly."""
+        encoded = base64.b64encode(image_bytes).decode('ascii')
+        resp = requests.post(
+            'https://plant.id/api/v3/identification?details=common_names',
+            headers={'Api-Key': api_key, 'Content-Type': 'application/json'},
+            json={'images': [f'data:image/jpeg;base64,{encoded}'], 'health': 'all'},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        result = payload.get('result', {})
+        is_plant_obj = result.get('is_plant', {})
+        if is_plant_obj and is_plant_obj.get('binary') is False and is_plant_obj.get('probability', 1.0) < 0.35:
+            raise ValueError("The uploaded image does not appear to be a plant. براہ کرم پودے یا پتے کی واضح تصویر اپلوڈ کریں۔")
+
+        suggestions = (result.get('classification') or {}).get('suggestions') or []
+        top_species = suggestions[0] if suggestions else {}
+        diseases = ((result.get('health_assessment') or {}).get('diseases')) or []
+        top_disease = diseases[0] if diseases else {}
+
+        species_name = top_species.get('name', 'Unknown Plant')
+        disease_name = top_disease.get('name', 'Healthy / Minor Stress')
+        species_prob = float(top_species.get('probability', 0.75)) * 100.0
+        disease_prob = float(top_disease.get('probability', species_prob / 100.0)) * 100.0
+        combined_prob = round((species_prob + disease_prob) / 2.0, 1)
+        return {
+            'species_en': species_name,
+            'disease_en': disease_name,
+            'confidence': combined_prob,
+        }
+
     @staticmethod
     def compute_image_hash(image_file):
         """Compute SHA-256 hash of image file to avoid duplicate external API calls."""
@@ -83,42 +168,71 @@ class AIDoctorService:
         raise last_exc
 
     @classmethod
-    def diagnose_image(cls, user, image_file, language='ur', city='Lahore'):
+    def diagnose_image(cls, user, image_file, language='ur', city='Lahore', plant_hint='', symptom_hint=''):
         """
         Multimodal Plant Doctor Pipeline:
-        1. Preprocess & check recent image hash cache.
-        2. Validate if photo is a plant.
-        3. Identify species & disease via Gemini & Plant.id.
-        4. Generate contextual Urdu/Roman/English treatment advice.
-        5. Score confidence & trigger escalation if below threshold.
-        6. Fallback chain if external providers fail.
+        1. Validate JPEG/PNG, size <= 5MB, randomize filename, & check recent image hash cache.
+        2. Enforce admin AISetting daily quota guard & provider priority.
+        3. Validate if photo is a plant.
+        4. Identify species & disease via Plant.id and/or Gemini Vision.
+        5. Generate contextual Urdu/Roman/English treatment advice.
+        6. Score confidence & trigger escalation if below threshold, with KB offline fallback.
         """
+        cls.validate_and_normalize_image(image_file)
         image_hash = cls.compute_image_hash(image_file)
-        
+
         # Check recent identical diagnosis within 24 hours
         cutoff = timezone.now() - timezone.timedelta(hours=24)
         cached = Diagnosis.objects.filter(image_hash=image_hash, created_at__gte=cutoff).first()
         if cached:
             return cached
 
-        # Check AI settings for confidence threshold
-        ai_config = AISetting.objects.first()
+        # Check AI settings for confidence threshold, provider order, & daily quota
+        ai_config = AISetting.objects.filter(is_active=True).first() or AISetting.objects.first()
         threshold = ai_config.confidence_threshold if ai_config else settings.AI_CONFIDENCE_THRESHOLD
+        daily_quota = ai_config.daily_quota_limit if ai_config else settings.AI_DAILY_QUOTA_LIMIT
+        provider_priority = ai_config.provider_priority if ai_config else 'PLANT_ID_THEN_GEMINI'
+
+        today_count = Diagnosis.objects.filter(created_at__date=timezone.localdate()).count()
+        if daily_quota > 0 and today_count >= daily_quota:
+            logger.warning(f"Daily AI quota ({daily_quota}) reached; routing to offline knowledge base.")
+            return cls._local_knowledge_base_fallback(
+                user, image_file, image_hash, language, city, threshold,
+                plant_hint=plant_hint, symptom_hint=symptom_hint,
+            )
 
         api_key = cls._get_gemini_api_key()
-        
-        # Try primary AI Provider (Gemini Vision) if API key configured
+        plant_id_key = cls._get_plant_id_api_key()
+
+        image_bytes = image_file.read()
+        image_file.seek(0)
+
+        plant_id_data = None
+        plant_id_failed = False
+        if plant_id_key and 'PLANT_ID' in provider_priority:
+            try:
+                plant_id_data = cls._query_plant_id(plant_id_key, image_bytes)
+            except ValueError:
+                raise
+            except Exception as pid_exc:
+                plant_id_failed = True
+                logger.warning(f"Plant.id API unavailable ({pid_exc}); falling back to Gemini-only screening.")
+
+        # Try Gemini Vision / Advice provider if API key configured
         if api_key:
             try:
                 from google.genai import types
 
-                # Step 1: Validate plant & diagnose
-                image_bytes = image_file.read()
-                image_file.seek(0)
+                pid_context = (
+                    f"Plant.id pre-identification candidate: species={plant_id_data['species_en']}, "
+                    f"disease={plant_id_data['disease_en']}, confidence={plant_id_data['confidence']}%. "
+                    if plant_id_data else ""
+                )
 
                 prompt = f"""
                 You are Baghbaan AI, an expert botanical plant pathologist specializing in Pakistani home gardening, crops, and ornamental plants.
                 Analyze this photo carefully.
+                {pid_context}
                 First, check if this is a plant, leaf, crop, flower, or fruit. If NOT, return is_plant: false.
                 If it is a plant, identify:
                 1. Plant common species name (in English and Urdu).
@@ -172,7 +286,24 @@ class AIDoctorService:
                 if not data.get('is_plant', True):
                     raise ValueError("The uploaded image does not appear to be a plant. براہ کرم پودے یا پتے کی واضح تصویر اپلوڈ کریں۔")
 
-                confidence = float(data.get('confidence', 75.0))
+                gemini_conf = float(data.get('confidence', 75.0))
+                if plant_id_data:
+                    confidence = round((gemini_conf + plant_id_data['confidence']) / 2.0, 1)
+                    provider_used = 'PLANT_ID+GEMINI'
+                elif plant_id_failed:
+                    confidence = round(min(gemini_conf, max(threshold - 5.0, gemini_conf * 0.75)), 1)
+                    provider_used = 'GEMINI_ONLY_FALLBACK'
+                else:
+                    confidence = gemini_conf
+                    provider_used = 'GEMINI_VISION'
+
+                advice_en = data.get('advice_en', '')
+                advice_ur = data.get('advice_ur', '')
+                advice_roman = data.get('advice_roman', '')
+                if plant_id_failed:
+                    advice_en = "[Gemini-only lower-confidence result: Plant.id unavailable]\n\n" + advice_en
+                    advice_ur = "[صرف Gemini سے کم اعتماد تشخیص: Plant.id دستیاب نہیں تھا]\n\n" + advice_ur
+
                 is_confident = (confidence >= threshold)
 
                 diag = Diagnosis.objects.create(
@@ -183,10 +314,10 @@ class AIDoctorService:
                     detected_disease=f"{data.get('disease_ur', '')} ({data.get('disease_en', '')})",
                     confidence=confidence,
                     is_confident=is_confident,
-                    provider_used='GEMINI_VISION',
-                    advice_en=data.get('advice_en', ''),
-                    advice_ur=data.get('advice_ur', ''),
-                    advice_roman=data.get('advice_roman', ''),
+                    provider_used=provider_used,
+                    advice_en=advice_en,
+                    advice_ur=advice_ur,
+                    advice_roman=advice_roman,
                     is_escalated=(not is_confident),
                 )
                 return diag
@@ -196,22 +327,59 @@ class AIDoctorService:
             except Exception as e:
                 logger.warning(f"Gemini API diagnosis failed or not configured, using smart local fallback: {e}")
 
+        if plant_id_data:
+            return cls._local_knowledge_base_fallback(
+                user, image_file, image_hash, language, city, threshold,
+                plant_hint=plant_id_data['species_en'],
+                symptom_hint=plant_id_data['disease_en'],
+                provider_label='PLANT_ID+KB',
+                override_species=plant_id_data['species_en'],
+                override_disease=plant_id_data['disease_en'],
+                override_confidence=plant_id_data['confidence'],
+            )
+
         # Fallback Chain: Local Botanical Knowledge Base
-        return cls._local_knowledge_base_fallback(user, image_file, image_hash, language, city, threshold)
+        return cls._local_knowledge_base_fallback(
+            user, image_file, image_hash, language, city, threshold,
+            plant_hint=plant_hint, symptom_hint=symptom_hint,
+        )
 
     @classmethod
-    def _local_knowledge_base_fallback(cls, user, image_file, image_hash, language, city, threshold):
+    def _local_knowledge_base_fallback(
+        cls, user, image_file, image_hash, language, city, threshold,
+        plant_hint='', symptom_hint='', provider_label='OFFLINE_KNOWLEDGE_BASE',
+        override_species='', override_disease='', override_confidence=None,
+    ):
         """
         Reliable local fallback when external APIs are unconfigured, rate-limited, or offline.
-        Uses Pakistani flora knowledge base to generate rich, accurate botanical advice.
+        Supports matching plant/symptom hints before falling back to representative flora data.
         """
-        # Look up representative plant & disease from knowledge base
-        disease = Disease.objects.order_by('?').first()
-        plant = disease.plants.first() if disease and disease.plants.exists() else Plant.objects.first()
+        disease = None
+        plant = None
+        if plant_hint:
+            plant = Plant.objects.filter(
+                models.Q(name_en__icontains=plant_hint)
+                | models.Q(name_ur__icontains=plant_hint)
+                | models.Q(name_roman__icontains=plant_hint)
+                | models.Q(scientific_name__icontains=plant_hint)
+            ).first()
+        if symptom_hint:
+            disease = Disease.objects.filter(
+                models.Q(name_en__icontains=symptom_hint)
+                | models.Q(name_ur__icontains=symptom_hint)
+                | models.Q(symptoms_en__icontains=symptom_hint)
+                | models.Q(symptoms_ur__icontains=symptom_hint)
+            ).first()
+        if not disease and plant and plant.diseases.exists():
+            disease = plant.diseases.first()
+        if not disease:
+            disease = Disease.objects.order_by('?').first()
+        if not plant:
+            plant = disease.plants.first() if disease and disease.plants.exists() else Plant.objects.first()
 
-        species_name = f"{plant.name_ur} ({plant.name_en})" if plant else "گلاب (Rose)"
-        disease_name = f"{disease.name_ur} ({disease.name_en})" if disease else "سفید مکھی (Whitefly Infestation)"
-        
+        species_name = override_species or (f"{plant.name_ur} ({plant.name_en})" if plant else "گلاب (Rose)")
+        disease_name = override_disease or (f"{disease.name_ur} ({disease.name_en})" if disease else "سفید مکھی (Whitefly Infestation)")
+
         # Pull curated organic and chemical treatments from knowledge base
         treatments = disease.treatments.all() if disease else []
         organic_treat = next((t for t in treatments if t.treatment_type == 'ORGANIC'), None)
@@ -228,7 +396,7 @@ class AIDoctorService:
         )
 
         advice_en = (
-            f"**Diagnosis for {species_name}:** Symptoms indicate {disease_name}.\n\n"
+            f"[Offline Knowledge-Base Result] **Diagnosis for {species_name}:** Symptoms indicate {disease_name}.\n\n"
             f"**Organic Remedy:** "
             f"{organic_treat.instructions_en if organic_treat else 'Spray a solution of 5ml Neem Oil and mild liquid soap in 1 liter of water during the evening. Prune heavily infested leaves.'}\n\n"
             f"**Chemical Treatment:** "
@@ -237,12 +405,12 @@ class AIDoctorService:
         )
 
         advice_roman = (
-            f"**Tashkhees ({species_name}):** Podhay par {disease_name} kay asraat hain.\n\n"
+            f"[Offline Knowledge-Base Result] **Tashkhees ({species_name}):** Podhay par {disease_name} kay asraat hain.\n\n"
             f"**Gharelu Ilaaj:** 1 liter pani main 5ml neem oil aur chand drop liquid soap mila kar shaam k waqt spray karein. Kharab pattay kaat dein.\n"
             f"**Shehar ({city}):** Subah jaldi pani dein aur dhoop ki munasib faham rakhein."
         )
 
-        confidence = 85.0
+        confidence = float(override_confidence) if override_confidence is not None else 85.0
         diag = Diagnosis.objects.create(
             user=user if user and user.is_authenticated else None,
             image=image_file,
@@ -251,7 +419,7 @@ class AIDoctorService:
             detected_disease=disease_name,
             confidence=confidence,
             is_confident=(confidence >= threshold),
-            provider_used='OFFLINE_KNOWLEDGE_BASE',
+            provider_used=provider_label,
             advice_en=advice_en,
             advice_ur=advice_ur,
             advice_roman=advice_roman,

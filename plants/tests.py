@@ -89,3 +89,36 @@ class PlantEncyclopediaTests(TestCase):
         self.assertContains(resp_en, "Black Spot")
         self.assertContains(resp_en, "Neem Oil Spray")
         self.assertContains(resp_en, "Mancozeb Spray")
+
+    def test_fr_x3_csv_bulk_import_command_and_admin_view(self):
+        import tempfile
+        from pathlib import Path
+        from django.contrib.auth import get_user_model
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.management import call_command
+
+        csv_body = (
+            "name_en,name_ur,name_roman,scientific_name,category,watering_interval_days,is_indoor_suitable\n"
+            "Moringa Tree,سہانجنا,Sohanjna,Moringa oleifera,TREE,5,false\n"
+        ).encode('utf-8')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / 'plants.csv'
+            csv_path.write_bytes(csv_body)
+            call_command('import_plants_csv', str(csv_path))
+        self.assertTrue(Plant.objects.filter(scientific_name='Moringa oleifera', name_ur='سہانجنا').exists())
+
+        # Admin upload endpoint updates existing + creates new row
+        User = get_user_model()
+        admin_user = User.objects.create_superuser('csv_admin', 'admin@test.pk', 'admin123')
+        self.client.force_login(admin_user)
+        csv_upload = SimpleUploadedFile(
+            'more_plants.csv',
+            b"name_en,name_ur,scientific_name,category\nHibiscus,gurhal,Hibiscus rosa-sinensis,ORNAMENTAL\n",
+            content_type='text/csv',
+        )
+        r_get = self.client.get('/admin/plants/plant/import-csv/')
+        self.assertEqual(r_get.status_code, 200)
+        r_post = self.client.post('/admin/plants/plant/import-csv/', {'csv_file': csv_upload})
+        self.assertEqual(r_post.status_code, 302)
+        self.assertTrue(Plant.objects.filter(scientific_name='Hibiscus rosa-sinensis').exists())
