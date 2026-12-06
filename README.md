@@ -10,7 +10,10 @@
 
 ## 📌 Project Overview
 
-**Baghbaan AI** is an intelligent, Urdu-first smart garden companion tailored specifically for Pakistani home gardeners, local flora, and regional weather conditions. It provides a consolidated Django backend serving both an interactive web application (Django Templates + Tailwind CSS + HTMX) and a native Android application via Django REST Framework (DRF) JSON APIs and Django Channels WebSockets.
+**Baghbaan AI** is an intelligent, Urdu-first smart garden companion tailored specifically for Pakistani home gardeners, local flora, and regional weather conditions. It provides a consolidated Django backend serving both an interactive web application (Django Templates + Tailwind CSS + Dark Mode + native RTL Urdu/English i18n) and a native Android WebView/API application (`v1.1.0`) via Django REST Framework (DRF) JSON APIs and Django Channels WebSockets.
+
+- **Live Production URL:** https://baghbaan-ai-production.up.railway.app/
+- **Android APK Download (`v1.1.0`):** https://baghbaan-ai-production.up.railway.app/download/apk/
 
 ### Key Pillars
 1. **AI Plant Doctor:** Multimodal plant disease diagnosis using Google Gemini Vision and Plant.id with an offline botanical knowledge base fallback. Delivers bilingual advice (Urdu / Roman Urdu / English) with confidence scores and expert gardener escalation.
@@ -54,7 +57,7 @@ DEFAULT_LONGITUDE=74.3587
 ```
 
 ### 3. Database Migration & Seeding
-Run migrations and populate the database with 40+ Pakistani plants, diseases, treatments, sample users, gardens, and marketplace products:
+Run migrations and populate the database with 65 Pakistani plants, 16 diseases, 32 treatments, sample users, gardens, and 23 marketplace products:
 ```bash
 python manage.py migrate
 python manage.py seed_db
@@ -90,9 +93,13 @@ The database seeder configures accounts across all platform roles. On the login 
 
 ## 🧪 Automated Testing
 
-Execute the test suite covering task state machines, weather care rules, COD checkout, and REST APIs:
+Execute the automated test suite (54 tests covering RBAC, task state machines, weather care rules, COD checkout, media optimization, AI Doctor fallback, and REST APIs):
 ```bash
 python manage.py test
+```
+Validate the OpenAPI 3.0 API contract:
+```bash
+python manage.py spectacular --validate --file schema.yml
 ```
 
 ---
@@ -109,7 +116,11 @@ python manage.py test
   ```
 - **Export OpenAPI 3.0 Schema for Mobile Team:**
   ```bash
-  python manage.py spectacular --file schema.yml
+  python manage.py spectacular --validate --file schema.yml
+  ```
+- **Compress & Optimize Catalog Images in `MEDIA_ROOT`:**
+  ```bash
+  python manage.py optimize_media
   ```
 
 ---
@@ -117,9 +128,9 @@ python manage.py test
 ## 📖 Project Documentation
 
 Complete software engineering documentation artifacts are located in the `docs/` folder:
-- [PRD.md](file:///d:/bhagbaan%20fyp/docs/PRD.md): Product Requirements Document
-- [TRD.md](file:///d:/bhagbaan%20fyp/docs/TRD.md): Technical Requirements & System Architecture
-- [APP_FLOW.md](file:///d:/bhagbaan%20fyp/docs/APP_FLOW.md): Application Flows, Sequence & State Diagrams
-- [UI_UX_BRIEF.md](file:///d:/bhagbaan%20fyp/docs/UI_UX_BRIEF.md): UI/UX Design System, Typography & RTL Guidelines
-- [BACKEND_SCHEMA.md](file:///d:/bhagbaan%20fyp/docs/BACKEND_SCHEMA.md): Complete Relational Schema & ORM Data Models
-- [IMPLEMENTATION_PLAN.md](file:///d:/bhagbaan%20fyp/docs/IMPLEMENTATION_PLAN.md): 10-Phase Milestone & Implementation Roadmap
+- [PRD.md](docs/PRD.md): Product Requirements Document
+- [TRD.md](docs/TRD.md): Technical Requirements & System Architecture
+- [APP_FLOW.md](docs/APP_FLOW.md): Application Flows, Sequence & State Diagrams
+- [UI_UX_BRIEF.md](docs/UI_UX_BRIEF.md): UI/UX Design System, Typography & RTL Guidelines
+- [BACKEND_SCHEMA.md](docs/BACKEND_SCHEMA.md): Complete Relational Schema & ORM Data Models
+- [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): 10-Phase Milestone & Implementation Roadmap

@@ -74,7 +74,7 @@
                 <div>
                     {% if plant.image %}
                         <a href="{% url 'plant-detail' plant.id %}" class="block relative h-48 overflow-hidden bg-emerald-50">
-                            <img src="{{ plant.image.url }}" alt="{{ plant.name_en }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500">
+                            <img src="{{ plant.image.url }}" alt="{{ plant.name_en }}" {% if forloop.counter > 4 %}loading="lazy"{% endif %} decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition duration-500">
                             <span class="absolute top-3 {% if is_rtl %}right-3{% else %}left-3{% endif %} text-[11px] font-bold px-3 py-1 rounded-full bg-brand-dark/85 backdrop-blur-md text-emerald-200 shadow-sm">
                                 {% if current_language == 'en' %}
                                     {% if plant.category == 'VEGETABLE' %}Vegetable

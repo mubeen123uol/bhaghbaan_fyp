@@ -1,4 +1,7 @@
+import sys
+from django.conf import settings
 from django.core.management.base import BaseCommand
+from accounts.management.commands.optimize_media import optimize_catalog_media
 from django.db import transaction
 from django.utils import timezone
 from decimal import Decimal
@@ -1151,5 +1154,13 @@ class Command(BaseCommand):
             sender=seller_user,
             content="وعلیکم السلام! جی بالکل، تازہ تیار شدہ نیم آئل اور ریڈومل گولڈ فنگسائیڈ وافر مقدار میں اسٹاک میں موجود ہے۔ آپ کیش آن ڈیلیوری آرڈر کر سکتے ہیں۔"
         )
+
+        if 'test' not in sys.argv:
+            opt_stats = optimize_catalog_media(settings.MEDIA_ROOT)
+            if opt_stats['optimized']:
+                saved_mb = opt_stats['bytes_saved'] / (1024 * 1024)
+                self.stdout.write(
+                    f"  -> Optimized {opt_stats['optimized']} oversized media files (saved {saved_mb:.2f} MB)."
+                )
 
         self.stdout.write(self.style.SUCCESS("Baghbaan AI database successfully seeded with all sample entities!"))

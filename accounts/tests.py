@@ -286,3 +286,45 @@ class SeedCommandEndToEndTests(TestCase):
         self.assertEqual(Product.objects.count(), 23)
         for uname in ('admin', 'ahmed', 'ali_mali', 'tariq_supervisor', 'bilal_nursery'):
             self.assertTrue(User.objects.filter(username=uname).exists())
+
+
+class MediaOptimizationTests(TestCase):
+    def test_optimize_catalog_media_shrinks_oversized_jpeg_and_is_idempotent(self):
+        import random
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from accounts.management.commands.optimize_media import optimize_catalog_media
+
+        with tempfile.TemporaryDirectory() as tmp:
+            products_dir = Path(tmp) / 'products'
+            plants_dir = Path(tmp) / 'plants'
+            products_dir.mkdir(parents=True, exist_ok=True)
+            plants_dir.mkdir(parents=True, exist_ok=True)
+
+            oversized_path = products_dir / 'oversized.jpg'
+            rng = random.Random(42)
+            noise_bytes = bytes(rng.randrange(256) for _ in range(3 * 256 * 256))
+            noisy_tile = Image.frombytes('RGB', (256, 256), noise_bytes)
+            large_img = noisy_tile.resize((2400, 2400), Image.Resampling.BILINEAR)
+            large_img.save(oversized_path, format='JPEG', quality=98)
+            orig_size = oversized_path.stat().st_size
+            self.assertGreater(orig_size, 450_000)
+
+            small_path = plants_dir / 'small.jpg'
+            Image.new('RGB', (64, 64), color=(34, 139, 34)).save(small_path, format='JPEG', quality=85)
+
+            res1 = optimize_catalog_media(tmp, max_bytes=450_000, max_dim=1200, quality=82)
+            self.assertEqual(res1['optimized'], 1)
+            self.assertGreater(res1['bytes_saved'], 0)
+
+            new_size = oversized_path.stat().st_size
+            self.assertLess(new_size, orig_size)
+            self.assertLessEqual(new_size, 450_000)
+            with Image.open(oversized_path) as verified:
+                verified.verify()
+            with Image.open(oversized_path) as reopened:
+                self.assertLessEqual(max(reopened.size), 1200)
+
+            res2 = optimize_catalog_media(tmp, max_bytes=450_000, max_dim=1200, quality=82)
+            self.assertEqual(res2['optimized'], 0)

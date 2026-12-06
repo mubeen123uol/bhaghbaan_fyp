@@ -156,9 +156,7 @@ paths:
   /api/v1/auth/token/:
     post:
       operationId: auth_token_create
-      description: |-
-        Takes a set of user credentials and returns an access and refresh JSON web
-        token pair to prove the authentication of those credentials.
+      description: Rate-limited JWT login endpoint (5/minute default per TC-02).
       tags:
       - auth
       requestBody:
@@ -444,6 +442,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChatbotResponse'
+          description: ''
+  /api/v1/chatbot/messages/:
+    post:
+      operationId: chatbot_messages_create
+      tags:
+      - chatbot
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatbotRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChatbotRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChatbotRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatbotResponse'
+          description: ''
+  /api/v1/chatbot/sessions/:
+    get:
+      operationId: chatbot_sessions_list
+      tags:
+      - chatbot
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChatbotSessionListResponse'
           description: ''
   /api/v1/diagnoses/:
     get:
@@ -1019,9 +1061,119 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/gardens/{id}/expenses/:
+    get:
+      operationId: gardens_expenses_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this garden.
+        required: true
+      tags:
+      - gardens
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Garden'
+          description: ''
+    post:
+      operationId: gardens_expenses_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this garden.
+        required: true
+      tags:
+      - gardens
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Garden'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Garden'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Garden'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Garden'
+          description: ''
   /api/v1/gardens/{id}/members/:
     post:
       operationId: gardens_members_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this garden.
+        required: true
+      tags:
+      - gardens
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Garden'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Garden'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Garden'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Garden'
+          description: ''
+  /api/v1/gardens/{id}/tasks/:
+    get:
+      operationId: gardens_tasks_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this garden.
+        required: true
+      tags:
+      - gardens
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Garden'
+          description: ''
+    post:
+      operationId: gardens_tasks_create
       parameters:
       - in: path
         name: id
@@ -1271,6 +1423,99 @@ paths:
                 items:
                   $ref: '#/components/schemas/NearbyGroupResponse'
           description: ''
+  /api/v1/me/:
+    get:
+      operationId: me_retrieve
+      tags:
+      - me
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    put:
+      operationId: me_update
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/User'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/User'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/User'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    patch:
+      operationId: me_partial_update
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUser'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUser'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUser'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/me/devices/:
+    post:
+      operationId: me_devices_create
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceToken'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DeviceToken'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DeviceToken'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceToken'
+          description: ''
   /api/v1/my-plants/:
     get:
       operationId: my_plants_list
@@ -1435,6 +1680,28 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/my-plants/{id}/care-plan/:
+    get:
+      operationId: my_plants_care_plan_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user plant.
+        required: true
+      tags:
+      - my-plants
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPlant'
+          description: ''
   /api/v1/my-plants/{id}/photos/:
     post:
       operationId: my_plants_photos_create
@@ -1872,6 +2139,7 @@ paths:
           enum:
           - FRUIT
           - HERB
+          - INDOOR
           - ORNAMENTAL
           - SUCCULENT
           - TREE
@@ -1883,6 +2151,7 @@ paths:
           * `HERB` - Herbs / جڑی بوٹیاں
           * `TREE` - Trees / سایہ دار درخت
           * `SUCCULENT` - Cactus & Succulents / کیکٹس
+          * `INDOOR` - Indoor & Air Purifiers / انڈور و ایئر پیوریفائر
       - in: query
         name: is_indoor_suitable
         schema:
@@ -2434,6 +2703,40 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/tasks/{id}/report/:
+    post:
+      operationId: tasks_report_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this task.
+        required: true
+      tags:
+      - tasks
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Task'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Task'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Task'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          description: ''
   /api/v1/tasks/{id}/transition/:
     post:
       operationId: tasks_transition_create
@@ -2523,6 +2826,24 @@ components:
         * `COMPLETED` - Completed
         * `SKIPPED` - Skipped
         * `POSTPONED` - Postponed for Weather
+    ChatMessageAI:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        is_user:
+          type: boolean
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - text
     ChatRoom:
       type: object
       properties:
@@ -2578,6 +2899,25 @@ components:
       required:
       - reply
       - session_id
+    ChatbotSessionListResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        session_title:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessageAI'
+      required:
+      - created_at
+      - id
+      - messages
+      - session_title
     DeviceToken:
       type: object
       properties:
@@ -2904,6 +3244,8 @@ components:
         is_hidden:
           type: boolean
           readOnly: true
+        is_read:
+          type: boolean
         created_at:
           type: string
           format: date-time
@@ -3793,7 +4135,9 @@ components:
           type: string
           maxLength: 150
         role:
-          $ref: '#/components/schemas/UserRoleEnum'
+          allOf:
+          - $ref: '#/components/schemas/UserRoleEnum'
+          readOnly: true
         phone:
           type: string
           nullable: true
@@ -3959,6 +4303,7 @@ components:
       - HERB
       - TREE
       - SUCCULENT
+      - INDOOR
       type: string
       description: |-
         * `ORNAMENTAL` - Ornamental / زرد پودے
@@ -3967,6 +4312,7 @@ components:
         * `HERB` - Herbs / جڑی بوٹیاں
         * `TREE` - Trees / سایہ دار درخت
         * `SUCCULENT` - Cactus & Succulents / کیکٹس
+        * `INDOOR` - Indoor & Air Purifiers / انڈور و ایئر پیوریفائر
     PlantPhoto:
       type: object
       properties:
@@ -4096,7 +4442,9 @@ components:
           type: string
           writeOnly: true
         role:
-          $ref: '#/components/schemas/UserRoleEnum'
+          allOf:
+          - $ref: '#/components/schemas/RegisterRoleEnum'
+          default: HOMEOWNER
         phone:
           type: string
           nullable: true
@@ -4119,6 +4467,16 @@ components:
       required:
       - password
       - username
+    RegisterRoleEnum:
+      enum:
+      - HOMEOWNER
+      - GARDENER
+      - SUPERVISOR
+      type: string
+      description: |-
+        * `HOMEOWNER` - HOMEOWNER
+        * `GARDENER` - GARDENER
+        * `SUPERVISOR` - SUPERVISOR
     RoomTypeEnum:
       enum:
       - DIRECT
@@ -4389,7 +4747,9 @@ components:
           type: string
           maxLength: 150
         role:
-          $ref: '#/components/schemas/UserRoleEnum'
+          allOf:
+          - $ref: '#/components/schemas/UserRoleEnum'
+          readOnly: true
         phone:
           type: string
           nullable: true
@@ -4431,6 +4791,7 @@ components:
       - created_at
       - id
       - is_verified_professional
+      - role
       - username
     UserPlant:
       type: object

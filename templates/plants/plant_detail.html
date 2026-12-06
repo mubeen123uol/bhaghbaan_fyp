@@ -56,7 +56,18 @@
         <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
             <div>
                 <span class="text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                    {{ plant.get_category_display }}
+                    {% if current_language == 'en' %}
+                        {% if plant.category == 'VEGETABLE' %}Vegetable
+                        {% elif plant.category == 'FLOWER' or plant.category == 'ORNAMENTAL' %}Flower / Ornamental
+                        {% elif plant.category == 'FRUIT' %}Fruit
+                        {% elif plant.category == 'TREE' %}Tree
+                        {% elif plant.category == 'HERB' %}Herb
+                        {% elif plant.category == 'INDOOR' %}Indoor
+                        {% elif plant.category == 'SUCCULENT' %}Succulent
+                        {% else %}{{ plant.get_category_display }}{% endif %}
+                    {% else %}
+                        {{ plant.get_category_display }}
+                    {% endif %}
                 </span>
                 <h1 class="text-3xl font-extrabold text-gray-900 mt-2">
                     {% if current_language == 'en' %}

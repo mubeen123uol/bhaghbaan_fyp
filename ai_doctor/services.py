@@ -123,6 +123,8 @@ class AIDoctorService:
             'gemini-3-flash-preview',
             'gemini-3.5-flash-lite',
             'gemini-3.8-flash',
+            'gemini-2.5-flash',
+            'gemini-flash-latest',
         ]
         seen = set()
         ordered = []
